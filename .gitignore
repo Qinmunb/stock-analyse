@@ -1,0 +1,9 @@
+﻿node_modules/
+.env
+.env.local
+__pycache__/
+*.pyc
+.next/
+_backup_stockapp_*/
+.idea/
+tsconfig.tsbuildinfo
