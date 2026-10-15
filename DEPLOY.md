@@ -33,9 +33,16 @@
 全市场扫描接口。域名一旦解析出去，谁拿到地址都能直接刷。所以加了一层密码。
 
 - 密码写在 `frontend/.env.local`（已在 `.gitignore` 中，不会进 git）
-- `frontend/src/proxy.ts` 做校验；`frontend/src/app/api/session` 负责发会话 cookie
+- `frontend/src/proxy.ts` 做校验；`frontend/src/app/api/session` 负责发/清会话 cookie
 - cookie 是**签名**的（HMAC-SHA256），不是把用户名明文放进去 ——
   否则别人手动塞一个 cookie 就能绕过密码。改密码后所有旧会话立即失效。
+- **未登录时是 307 跳转到站内 `/login` 页**，不是浏览器原生 Basic Auth 弹窗。
+  原生弹窗那个框由浏览器绘制，样式不可控（系统白底灰框），和站点的深色
+  金融终端风格完全打架，部分 App 内置浏览器还不弹 —— 用户看到的是
+  「网站坏了」而不是「需要登录」。
+- 登录后带签名 cookie；顶栏右侧有「退出」按钮（DELETE /api/session 清 cookie）。
+- 深链接会被记住：访问 `/watchlist` 未登录会跳到 `/login?next=/watchlist`，
+  登录后自动回到原页面。
 
 > 这个 Next 版本（16.x）middleware 已改名 **proxy**，导出函数名必须是 `proxy`。
 > 项目根目录的 `AGENTS.md` 特意提醒过这个版本有破坏性变更。

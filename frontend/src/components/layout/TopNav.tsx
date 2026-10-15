@@ -16,6 +16,14 @@ export default function TopNav() {
   const [now, setNow] = useState<string>("--:--:--");
   const [live, setLive] = useState(false);
 
+  async function signOut() {
+    try {
+      await fetch("/api/session", { method: "DELETE" });
+    } finally {
+      window.location.href = "/login";
+    }
+  }
+
   useEffect(() => {
     const tick = () => {
       const d = new Date();
@@ -64,6 +72,9 @@ export default function TopNav() {
           <Link href="/sectors" className="nav-cta">
             盘中监测
           </Link>
+          <button type="button" className="nav-out" onClick={signOut} title="退出登录">
+            退出
+          </button>
         </div>
       </div>
     </header>

@@ -10,8 +10,15 @@ import { NextResponse, type NextRequest } from "next/server";
 // 密钥来自环境变量 SITE_USER / SITE_PASSWORD（写进 .env.local，不进 git）。
 // 本地开发（localhost）默认放行，不影响平时 npm run dev。
 //
-// 注意：这个 Next 版本 middleware 已改名 proxy，函数名必须叫 proxy
-// （见 AGENTS.md 里的版本提醒）。
+// 这个 Next 版本 middleware 已改名 proxy，函数名必须叫 proxy（见 AGENTS.md）。
+//
+// 为什么不用浏览器原生 Basic Auth 弹窗：
+//   试过一版，返回 401 + WWW-Authenticate，结果是浏览器弹出一个系统级的
+//   白底灰框（「登录以访问此站点」），样式完全不受控制，跟站点的深色
+//   金融终端风格打架，而且在部分 App 内置浏览器里根本不弹。用户看到的是
+//   一个「坏了的网站」，不是「需要登录」。
+//   现在改成站内 /login 页：未登录一律 307 到登录页，登录后走签名 cookie。
+//   样式、体验、报错提示都在我们自己手里。
 
 const USER = process.env.SITE_USER || "";
 const PASS = process.env.SITE_PASSWORD || "";
@@ -41,7 +48,7 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 export function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
 
   if (!ENABLED) {
     if (process.env.NODE_ENV === "production" && !isLocal(request.headers.get("host") || "")) {
@@ -53,37 +60,31 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 登录页成功后的会话 cookie
+  // 登录页本身、以及登录/登出接口永远放行 —— 否则没有入口，也没有出路。
+  if (pathname === "/login" || pathname === "/api/session") {
+    return NextResponse.next();
+  }
+
+  // 已经登录（签名 cookie）就放行
   const cookie = request.cookies.get("site_auth")?.value || "";
   if (cookie && safeEqual(cookie, sign(USER))) {
     return NextResponse.next();
   }
 
-  // 浏览器原生 Basic Auth 弹窗
-  const auth = request.headers.get("authorization");
-  if (auth && auth.startsWith("Basic ")) {
-    const decoded = Buffer.from(auth.slice(6), "base64").toString("utf8");
-    const idx = decoded.indexOf(":");
-    const u = decoded.slice(0, idx);
-    const p = decoded.slice(idx + 1);
-    if (safeEqual(u, USER) && safeEqual(p, PASS)) return NextResponse.next();
+  // 页面请求 -> 送去登录页。原路径记在 ?next= 里，登录后自动跳回去。
+  if (!pathname.startsWith("/api/") && !pathname.startsWith("/_next/")) {
+    const target = pathname + search;
+    const dest = new URL("/login", request.url);
+    if (target && target !== "/") dest.searchParams.set("next", target);
+    return NextResponse.redirect(dest, 307);
   }
 
-  // 登录接口必须放行，否则用户根本没有机会登录 —— 它自己就是入口。
-  if (pathname === "/api/session" || pathname === "/login") {
-    return NextResponse.next();
+  // API / 静态资源请求返回 401：XHR 不会自动跳登录页，交给客户端处理。
+  // 静态资源返回 401 会让页面变成一堆加载失败的图标，所以给 403 更明确。
+  if (pathname.startsWith("/_next/")) {
+    return new NextResponse("Forbidden", { status: 403 });
   }
-
-  // API 请求不弹浏览器登录框（XHR 带不来 Basic Auth 弹窗），直接 401，
-  // 由登录页接管。
-  if (pathname.startsWith("/api/") || pathname.startsWith("/_next/")) {
-    return new NextResponse("Unauthorized", { status: 401 });
-  }
-
-  return new NextResponse(null, {
-    status: 401,
-    headers: { "www-authenticate": 'Basic realm="Stock Monitor", charset="UTF-8"' },
-  });
+  return new NextResponse("Unauthorized", { status: 401 });
 }
 
 export const config = {

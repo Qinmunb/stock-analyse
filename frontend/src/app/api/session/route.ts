@@ -1,16 +1,15 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
-// 登录：校验站点密码，成功后下发签名会话 cookie。
+// 登录 / 登出。
 //
-// 浏览器原生 Basic Auth 弹窗其实已经能挡住大部分人，但有两个问题：
-// 1. 部分环境（App 内置浏览器、XHR）根本不弹那个框，体验像"网站坏了"；
-// 2. 用户每次清 cookie 要重输。
-// 这里做一层自己的登录页：输一次密码，之后用签名 cookie 维持。
-// Basic Auth 那条路仍然保留，两条路都能进。
+// 会话是 httpOnly 签名 cookie（HMAC-SHA256 派生自密码），所以 JS 读不到它，
+// 也没法伪造。改密码则所有旧会话立即失效 —— 这是刻意的：改密码要能踢人下线。
 
 const USER = process.env.SITE_USER || "";
 const PASS = process.env.SITE_PASSWORD || "";
+const COOKIE = "site_auth";
+const MAX_AGE = 60 * 60 * 24 * 30; // 30 天
 
 function safeEqual(a: string, b: string): boolean {
   const ba = Buffer.from(a);
@@ -19,12 +18,16 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(ba, bb);
 }
 
+function sign(user: string): string {
+  return createHmac("sha256", PASS).update(`stock-monitor:${user}`).digest("hex");
+}
+
 export async function POST(request: NextRequest) {
   if (!USER || !PASS) {
     return NextResponse.json({ error: "站点未配置访问密码" }, { status: 503 });
   }
 
-  let body: { user?: string; password?: string };
+  let body: { user?: string; password?: string; next?: string };
   try {
     body = await request.json();
   } catch {
@@ -34,24 +37,35 @@ export async function POST(request: NextRequest) {
   const u = String(body.user || "");
   const p = String(body.password || "");
 
-  // 两个都要比，且不能用 || 短路 —— 否则先匹配上的那位不再比对，
-  // 比较耗时泄露信息（这里风险很低，但习惯要养好）。
+  // 两个都要比完，不能用 || 短路。
   const okUser = safeEqual(u, USER);
   const okPass = safeEqual(p, PASS);
 
   if (!okUser || !okPass) {
-    // 不给"用户名错"还是"密码错"的区分，避免试探用户名
+    // 不区分「用户名错」和「密码错」，避免被人拿来试探有哪些账号
     return NextResponse.json({ error: "账号或密码不正确" }, { status: 401 });
   }
 
-  const token = createHmac("sha256", PASS).update(`stock-monitor:${USER}`).digest("hex");
-  const res = NextResponse.json({ ok: true });
-  res.cookies.set("site_auth", token, {
+  // next 只接受站内相对路径，否则会被拿来当开放重定向 ——
+  // 攻击者可以构造 /api/session 把你甩到钓鱼站。
+  let dest = "/";
+  const raw = String(body.next || "");
+  if (raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\")) dest = raw;
+
+  const res = NextResponse.json({ ok: true, redirect: dest });
+  res.cookies.set(COOKIE, sign(USER), {
     httpOnly: true,
     sameSite: "lax",
-    // 开发时是 http，所以不能只靠 Secure；这里给 30 天
-    maxAge: 60 * 60 * 24 * 30,
+    secure: request.nextUrl.protocol === "https:",
+    maxAge: MAX_AGE,
     path: "/",
   });
+  return res;
+}
+
+// 登出：清 cookie 后回登录页。
+export async function DELETE() {
+  const res = NextResponse.json({ ok: true });
+  res.cookies.set(COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
   return res;
 }
