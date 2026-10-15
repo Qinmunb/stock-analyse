@@ -75,7 +75,8 @@ export function proxy(request: NextRequest) {
     pathname === "/login" ||
     pathname === "/register" ||
     pathname === "/api/session" ||
-    pathname === "/api/auth/register"
+    pathname === "/api/auth/register" ||
+    pathname === "/api/debug/ip"
   ) {
     return NextResponse.next();
   }

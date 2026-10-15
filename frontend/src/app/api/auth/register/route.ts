@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { clientIp, rateLimited } from "@/lib/register-limit";
+import { clientIp, registerBlocked, noteRegister } from "@/lib/register-limit";
 
 // 开放注册。
 //
@@ -17,8 +17,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "本站暂未开放注册" }, { status: 403 });
   }
 
+  // 先查配额（只查不记），建号成功后才 noteRegister —— 失败的尝试不消耗配额
   const ip = clientIp(request);
-  if (rateLimited(ip)) {
+  if (registerBlocked(ip)) {
     return NextResponse.json(
       { error: "注册过于频繁，请稍后再试" },
       { status: 429 }
@@ -67,5 +68,6 @@ export async function POST(request: Request) {
   }
 
   const user = createUser(username, password, isFirst ? "admin" : "user");
+  noteRegister(ip);
   return NextResponse.json({ ok: true, isFirst, username: user.username });
 }
