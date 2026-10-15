@@ -1,4 +1,4 @@
-﻿node_modules/
+node_modules/
 .env
 .env.local
 __pycache__/
@@ -7,3 +7,4 @@ __pycache__/
 _backup_stockapp_*/
 .idea/
 tsconfig.tsbuildinfo
+*.log

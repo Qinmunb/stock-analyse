@@ -56,12 +56,50 @@ DEFAULT_TRIGGER_TIME = "08:45"  # 每日默认触发时间（集合竞价 9:15 �
 MAX_RETRIES = 3          # AkShare API 最大重试次数
 BASE_BACKOFF = 1.5       # 重试退避基数（秒），指数递增: 1.5, 3.0, 6.0
 REQUEST_TIMEOUT = 60     # HTTP 请求超时（秒），AkShare 首次调用较慢
+
+# 新闻源专用（更快给出结论；仅 news_fetcher 使用，不影响上面的全局值）
+# 原先复用 MAX_RETRIES=3 / REQUEST_TIMEOUT=60：一个死掉的源要 60s×3 外加
+# 1.5+3 秒退避才放弃，会把整批拉取拖到 3 分钟以上。新闻是「够快才有用」的
+# 场景，单源快速失败远好过长时间等待。
+NEWS_MAX_RETRIES = int(os.environ.get("NEWS_MAX_RETRIES", "2"))
+NEWS_REQUEST_TIMEOUT = float(os.environ.get("NEWS_REQUEST_TIMEOUT", "25"))
+NEWS_BASE_BACKOFF = float(os.environ.get("NEWS_BASE_BACKOFF", "1.2"))
+
+# 启动时后台预热新闻缓存（见 routers/news.py:prewarm）。
+# 预热得到的整包新闻在 NEWS_PREWARM_TTL 秒内视为新鲜，使「第一次点击」也能
+# 命中缓存；设为 0 则表示预热结果与普通抓取一样只保留 60 秒。
+NEWS_PREWARM_TTL = int(os.environ.get("NEWS_PREWARM_TTL", "600"))
+NEWS_PREWARM_ON_STARTUP = os.environ.get("NEWS_PREWARM_ON_STARTUP", "1").strip() not in (
+    "0",
+    "false",
+    "False",
+)
 DOUBAO_TIMEOUT = 240     # 豆包 API 超时（秒）。综合分析输出很长（含 reasoning
                          # 约 1.2 万 token），实测耗时 67~140 秒。
                          # 刻意小于前端代理的 300 秒预算：模型万一变慢时，先由
                          # 这里超时并降级为「本地证据分析」，用户仍能拿到完整结论；
                          # 若后端超时更晚，请求会先被代理掐断，反而只剩原始新闻。
                          # 想要更快（约 60~70 秒）可在 .env 设 DOUBAO_THINKING=disabled。
+
+# ============================================================
+# 盘后自选筛选（watchlist_service）
+# ============================================================
+# 全市场扫描一次约 40~50 秒，结果按「最新交易日」定稿，因此进程内缓存只做
+# 短期保鲜（防止盘中反复刷新），磁盘缓存负责跨重启复用。
+WATCHLIST_CACHE = Path.home() / ".stock_news_watchlist.json"
+WATCHLIST_TTL = 1800        # 进程内缓存 TTL（秒）
+WATCHLIST_DISK_TTL = 43200  # 磁盘缓存最长复用时长（秒，12 小时）
+
+# 新闻包也落盘：重启后端不该让「获取新闻」退回冷抓取（冷抓约 15 秒）。
+# 只复用当天的包，隔天的直接丢弃——新闻时效性以天为单位。
+NEWS_CACHE = Path.home() / ".stock_news_news.json"
+# AI 研判结果同样落盘：一次模型调用 70~130 秒，同一份新闻快照不该分析两遍。
+NEWS_ANALYSIS_CACHE = Path.home() / ".stock_news_analysis.json"
+
+# 当日行情「定稿」时刻（本地时间，"HH:MM"）：收盘 15:00 之后再留一段缓冲，
+# 等涨停池/日 K 数据落地，避免 15:00 刚过就把当天当作已定稿日扫描，
+# 从而拿到尚不完整的当日数据并把它当成「最新交易日」缓存一整天。
+WATCHLIST_SETTLE_TIME = os.environ.get("WATCHLIST_SETTLE_TIME", "15:30")
 
 # ============================================================
 # 新闻数据量控制

@@ -1,85 +1,94 @@
 ---
 version: alpha
-name: Pre-market Operations Desk
-description: A light, evidence-first A-share pre-market decision workspace.
+name: Editorial Finance Terminal
+description: A dark, editorial A-share pre-market decision workspace — magazine masthead over terminal data.
 colors:
-  paper: "#F1F3F5"
-  surface: "#FFFFFF"
-  surfaceMuted: "#E6EAEE"
-  ink: "#17202A"
-  inkSoft: "#52606D"
-  line: "#D5DCE3"
-  graphite: "#202A33"
-  amber: "#B26800"
-  up: "#087F5B"
-  down: "#C92A2A"
-  blue: "#2563A9"
+  bg: "#0A0A0B"
+  bgSoft: "#101012"
+  panel: "#131315"
+  panel2: "#18181B"
+  line: "rgba(201,169,98,.16)"
+  lineSoft: "rgba(236,231,220,.07)"
+  ink: "#ECE7DC"
+  inkDim: "#B5AFA2"
+  inkFaint: "#8A8474"
+  gold: "#C9A962"
+  goldBright: "#E8CF9A"
+  up: "#E5484D"
+  down: "#2FBF71"
 typography:
-  body:
-    fontFamily: "Segoe UI, Microsoft YaHei, system-ui, sans-serif"
-    fontSize: 14px
-    fontWeight: 400
-    lineHeight: 1.5
-  heading:
-    fontFamily: "Segoe UI, Microsoft YaHei, system-ui, sans-serif"
-    fontSize: 18px
-    fontWeight: 700
-    lineHeight: 1.25
-  data:
-    fontFamily: "Cascadia Mono, Consolas, monospace"
-    fontSize: 12px
-    fontWeight: 500
-    lineHeight: 1.4
+  serif:
+    fontFamily: "Georgia, Times New Roman, Noto Serif SC, Source Han Serif SC, Songti SC, serif"
+    usage: 标题、刊头、编辑精选标题
+  sans:
+    fontFamily: "Segoe UI, Microsoft YaHei UI, PingFang SC, Noto Sans SC, sans-serif"
+    usage: 正文与中文阅读
+  mono:
+    fontFamily: "Cascadia Mono, Consolas, Microsoft YaHei UI, PingFang SC, monospace"
+    usage: 价格、涨跌幅、时间、来源、所有测量数据
+    feature: "font-variant-numeric: tabular-nums"
+  notes: >-
+    字族按「本机实际装了什么」选，而不是按设计稿的原始字体名：
+    Didot / Bodoni MT / Playfair Display / JetBrains Mono / SimSun / 宋体 /
+    PingFang SC 在本机都不存在，写进去只会静默回退成模糊的位图字形。
+    中文字面统一落到 Noto Serif SC（衬线）与 Microsoft YaHei UI（无衬线、等宽兜底）。
+    另：不要在 html 上设 -webkit-font-smoothing: antialiased —— 它会关掉
+    Windows 的 ClearType 次像素渲染，深色底上的小字会明显发虚。
+    正文基准 15.5px / 行高 1.7，标签字号下限 13.5px。
 rounded:
-  sm: 4px
-  md: 6px
+  card: 0px
 spacing:
-  sm: 8px
-  md: 18px
-  lg: 36px
+  section: 76px
+  cell: 30px 32px
 components:
   primary-action:
-    backgroundColor: "{colors.amber}"
-    textColor: "#FFFFFF"
-    rounded: "{rounded.sm}"
-    padding: 9px 13px
-  evidence-panel:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.sm}"
-    padding: 20px 22px
+    backgroundColor: "{colors.gold}"
+    textColor: "#141207"
+    fontFamily: "{typography.mono.fontFamily}"
+    letterSpacing: 0.3em
   ai-decision-panel:
-    backgroundColor: "{colors.graphite}"
-    textColor: "#F7F9FA"
-    rounded: "{rounded.sm}"
-    padding: 20px 22px
+    backgroundColor: "#0D0D0F"
+    textColor: "{colors.ink}"
+  evidence-panel:
+    backgroundColor: "{colors.panel}"
+    textColor: "{colors.ink}"
 ---
 
 ## Overview
 
-盘前作战台是一种 evidence-first 的 Operate 界面：它把盘前工作拆成市场状态、AI 归纳、风险确认和原始证据四步。视觉上的秩序来自数据状态和阅读顺序，不来自装饰性卡片或渐变。
+盘前作战台是一张编辑部式的金融终端：杂志刊头负责“今天该看什么”，发丝线网格负责“数据说了什么”。视觉秩序来自排版层级（衬线大标题 vs 等宽数据）和 1px 网格分隔，而不是卡片圆角、阴影或渐变。它仍然把盘前工作拆成市场状态、AI 归纳、风险确认和原始证据四步。
 
 ## Colors
 
-冷白工作区承载新闻和行情；深石墨只承载 AI 决策摘要，使它成为首屏的判断锚点。琥珀表示待确认或进行中，绿色和红色只表示涨跌与明确状态，蓝色表示来源、链接和当前选择。
+单一深色底（`#0A0A0B`）承载全部内容，面板仅比底色亮一档，层级靠 `rgba(201,169,98,.16)` 的金色发丝线划分。香槟金是唯一的强调色：品牌、编号、操作按钮与刊头关键词。**涨跌遵循 A 股惯例：红涨（`#E5484D`）绿跌（`#2FBF71`）**——与旧浅色主题相反。颜色从不作为唯一语义，涨跌同时带符号与数值。
 
 ## Typography
 
-全局使用系统无衬线字体，确保中文阅读和产品操作稳定。等宽字体只用于时间、数量、价格和接口状态等真实测量数据，不作为装饰性技术风格。
+三套字族各司其职：衬线只出现在刊头与章节标题，用斜体金色标注关键词；无衬线承载中文正文；等宽只用于价格、涨跌幅、时间、来源等真实测量数据，并启用 `tabular-nums` 保证数字列对齐。字号以 `clamp()` 响应式缩放。
+
+字体是这个设计里最容易翻车的一环，因为**设计稿里的字体名在本机基本都不存在**（Didot、Bodoni MT、Playfair Display、JetBrains Mono、SimSun、PingFang SC 全部缺失）。写一个装不上的字体名不会报错，只会静默回退——中文退回位图宋体，等宽退回一个又小又糊的字面，这正是「字体模糊」的根因。因此：
+
+- 字族按**本机实际安装**的选择：中文衬线用 `Noto Serif SC`，无衬线用 `Microsoft YaHei UI`（注意是 `UI` 后缀，`Microsoft YaHei` 并不存在），等宽用 `Cascadia Mono` / `Consolas`。
+- **不要**在 `html` 上写 `-webkit-font-smoothing: antialiased`：它会关掉 Windows 的 ClearType 次像素渲染，深色底上的小字会明显发虚。
+- 标签字号下限 13.5px，正文基准 15.5px / 行高 1.7；发丝线透明度不低于 `.1`，否则被放大后的文字压没。
 
 ## Layout
 
-桌面端为左侧窄导航、顶部工作栏、主内容与右侧状态栏；主内容以 1.7:0.8 的工作区比例组织。移动端折叠为单列，AI 判断先于证据，行情表允许横向滚动而不挤压数字。
+顶部是 40px 滚动行情条加 82px 吸顶导航（毛玻璃 `blur(18px)`，暖象牙色文字）。主内容宽度上限 1440px，刊头全出血到 `-44px`（窄屏同步收窄，否则会出现横向溢出）。章节用 12 列 bento 网格组织，`gap:1px` 让单元格背景自然形成发丝线；跨列类 `.b-3` ~ `.b-12`。进入视口时元素按 `cubic-bezier(.16,1,.3,1)` 依次上浮。移动端逐级降为 6 列 / 单列。
 
 ## Components
 
-AI 判断面板展示情绪、理由和热点；风险确认面板强调主动核对；数据源面板展示每个源的条数与可用性；证据新闻使用双列密度和按来源切换；选股页采用自然语言输入、AI 拆解和数据表验证三段式流程。
+Masthead 承载指数速览，其后依次是快报（原始证据）、AI 研判、市场宽度与情绪 + 板块监测、涨跌榜 + 自选入口，最后一格放风险确认与数据源。AI 研判使用更深的 `#0D0D0F` 作为判断锚点，内部用 confirm-badge、cross-cell、scenario-card 表达交叉验证与情景推演。自选页是一张「盘后筛选清单」表，用 `.watch-*` 系列类承载三类信号与连续涨跌的 `streak-bar`。新闻使用带编号计数器的编辑部列表。
 
 ## Do's and Don'ts
 
 - Do 让判断和来源时间在首屏可见。
 - Do 在 AI 失败时保留原始新闻和明确恢复动作。
-- Do 使用图标库图标和键盘焦点态。
-- Don't 恢复玻璃态、霓虹、渐变或同尺寸卡片墙。
+- Do 用等宽字体承载一切测量数据，保持数字列对齐。
+- Do 保留噪声颗粒层（`body::after`）与入场动画的克制感。
+- Do 在写字族前先确认本机装了什么字体，回退链留足同类候选。
+- Don't 引入圆角卡片、阴影、玻璃态或霓虹渐变。
 - Don't 把 AI 情绪写成确定性投资建议。
 - Don't 使用颜色作为唯一的涨跌或风险信息。
+- Don't 让动画阻碍阅读，尊重 `prefers-reduced-motion`。
+- Don't 用低于 4.5:1 对比度的灰去做标签文字（深色底上尤其容易糊）。

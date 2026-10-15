@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import type { IndexQuote } from "@/lib/stockSdk";
+import type { IndexQuote } from "@/types";
 
 interface IndicesResponse {
   indices: IndexQuote[];

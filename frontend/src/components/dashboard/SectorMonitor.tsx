@@ -250,7 +250,7 @@ export default function SectorMonitor({
           <div className="p-5 empty-copy">
             {meta.error
               ? `板块数据不可用：${meta.error}`
-              : "当前没有板块数据。请确认后端服务（localhost:8000）已启动。"}
+              : "当前没有板块数据，数据服务可能暂时不可用。"}
           </div>
         )}
 

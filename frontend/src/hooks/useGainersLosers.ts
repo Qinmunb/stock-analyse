@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import type { StockMover } from "@/lib/stockSdk";
+import type { StockMover } from "@/types";
 
 interface RankResponse {
   gainers: StockMover[];

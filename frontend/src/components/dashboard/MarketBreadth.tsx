@@ -136,7 +136,7 @@ export default function MarketBreadth({ overview, loading, refreshing, phase, on
           {emotion && (
             <div className="temp-block">
               <div className="sub-head">
-                <Flame className="h-4 w-4 text-amber" />
+                <Flame className="h-4 w-4 text-gold" />
                 <span>情绪温度</span>
                 {emotion.trade_date && <small className="text-ink-faint">交易日 {emotion.trade_date}</small>}
               </div>
@@ -171,7 +171,7 @@ export default function MarketBreadth({ overview, loading, refreshing, phase, on
           {/* 涨跌分布 */}
           <div className="dist-block">
             <div className="sub-head">
-              <Gauge className="h-4 w-4 text-blue" />
+              <Gauge className="h-4 w-4 text-gold" />
               <span>涨跌分布</span>
             </div>
             <ul className="dist-list">

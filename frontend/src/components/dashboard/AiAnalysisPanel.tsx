@@ -18,8 +18,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { NewsAnalysis } from "@/types";
-
-type FetchPhase = "idle" | "fetching" | "analyzing" | "done";
+import type { FetchPhase } from "@/hooks/useNewsData";
 
 interface Props {
   analysis: NewsAnalysis | null;

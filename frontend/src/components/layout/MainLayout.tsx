@@ -1,18 +1,27 @@
 "use client";
 
-import Sidebar from "./Sidebar";
+import { usePathname } from "next/navigation";
+import TopNav from "./TopNav";
+import QuoteTape from "./QuoteTape";
 
 export default function MainLayout({ children }: { children: React.ReactNode }) {
+  // 登录页不要行情跑马灯和导航：那时候还没通过密码，
+  // 这些组件去打 API 只会拿到一串 401，白白制造一堆控制台报错。
+  const bare = usePathname() === "/login";
+  if (bare) return <>{children}</>;
+
   return (
     <div className="app-shell">
-      <Sidebar />
-      <div className="app-main ml-[74px]">
-        <header className="topbar">
-          <div className="brand-mark"><span className="text-lg">盘前作战台</span></div>
-          <div className="topbar-tools"><span>数据仅供研究参考</span><span className="topbar-time">A-SHARE / PRE-MARKET</span></div>
-        </header>
-        <main>{children}</main>
-      </div>
+      <QuoteTape />
+      <TopNav />
+      <main className="app-main">{children}</main>
+      <footer className="site-foot">
+        <span>
+          盘前<em>.</em>
+          <small>PRE-MARKET TERMINAL</small>
+        </span>
+        <span className="muted">数据仅供研究参考，不构成投资建议</span>
+      </footer>
     </div>
   );
 }

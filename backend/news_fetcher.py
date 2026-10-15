@@ -2,7 +2,10 @@
 """
 新闻数据采集模块 - 多源拉取 A 股盘前财经新闻
 数据源: AkShare (东方财富、财联社、百度财经、央视新闻等)
-策略: 每个源 3 次重试 + 指数退避，单源失败不影响其他源
+策略: 5 个源并发拉取，单源失败不影响其他源；每个源最多 NEWS_MAX_RETRIES(2) 次
+      重试、单次超时 NEWS_REQUEST_TIMEOUT(25) 秒、退避 NEWS_BASE_BACKOFF^n(1.2^n)。
+      这些是新闻专用参数，与全局的 MAX_RETRIES/REQUEST_TIMEOUT 解耦：
+      新闻讲究「够快才有用」，单源快速失败远好过拖住整批。
 """
 
 import time
@@ -12,13 +15,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime
 
 from config import (
-    MAX_RETRIES,
-    BASE_BACKOFF,
     MAX_FLASH_NEWS,
     MAX_CLS_NEWS,
     MAX_MAIN_NEWS,
     MAX_CCTV_NEWS,
-    REQUEST_TIMEOUT,
+    NEWS_MAX_RETRIES,
+    NEWS_REQUEST_TIMEOUT,
+    NEWS_BASE_BACKOFF,
 )
 
 
@@ -45,30 +48,35 @@ def _retry(func, name: str, **kwargs):
     """
     带重试和退避的通用包装器，含超时控制
     返回 DataFrame 或 None
+
+    使用新闻专用参数（NEWS_*）：单源 25 秒超时、最多 2 次、退避 1.2^n。
+    原先复用全局的 60 秒 / 3 次 / 1.5^n，一个死掉的源要耗掉三分钟以上，
+    而 5 个源是并发拉取的，整批就被最慢的那个拖住。新闻讲究「够快才有用」，
+    单源快速失败、其余源照常返回，远好过让用户盯着骨架屏。
     """
     last_err = None
-    for attempt in range(1, MAX_RETRIES + 1):
+    for attempt in range(1, NEWS_MAX_RETRIES + 1):
         try:
-            result, err = _call_with_timeout(func, REQUEST_TIMEOUT, kwargs=kwargs)
+            result, err = _call_with_timeout(func, NEWS_REQUEST_TIMEOUT, kwargs=kwargs)
             if err is not None:
                 last_err = err
-                if attempt < MAX_RETRIES:
-                    wait = BASE_BACKOFF ** attempt
+                if attempt < NEWS_MAX_RETRIES:
+                    wait = NEWS_BASE_BACKOFF ** attempt
                     print(f"  [{name}] 第{attempt}次失败，{wait:.1f}秒后重试: {err}")
                     time.sleep(wait)
                 continue
             if result is not None and not (hasattr(result, "empty") and result.empty):
                 return result
-            if attempt < MAX_RETRIES:
-                time.sleep(BASE_BACKOFF ** attempt)
+            if attempt < NEWS_MAX_RETRIES:
+                time.sleep(NEWS_BASE_BACKOFF ** attempt)
         except Exception as e:
             last_err = e
-            if attempt < MAX_RETRIES:
-                wait = BASE_BACKOFF ** attempt
+            if attempt < NEWS_MAX_RETRIES:
+                wait = NEWS_BASE_BACKOFF ** attempt
                 print(f"  [{name}] 第{attempt}次失败，{wait:.1f}秒后重试: {e}")
                 time.sleep(wait)
     if last_err:
-        print(f"  [{name}] 重试{MAX_RETRIES}次后仍失败: {last_err}")
+        print(f"  [{name}] 重试{NEWS_MAX_RETRIES}次后仍失败: {last_err}")
     return None
 
 

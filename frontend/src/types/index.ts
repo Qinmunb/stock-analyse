@@ -319,7 +319,7 @@ export interface StockMover {
   changePct: number;
 }
 
-// AI 选股
+// AI 选股（功能已下线，仅保留行情行结构供参考）
 export interface StockResult {
   code: string;
   name: string;
@@ -330,12 +330,75 @@ export interface StockResult {
   market_cap: number;
 }
 
-export interface ScreenResponse {
-  parsed: Record<string, unknown>;
-  board_code: string | null;
-  board_type: string | null;
-  stocks: StockResult[];
-  total_count: number;
-  source: string;
-  note?: string;
+// ---------- 自选（盘后全市场扫描） ----------
+export interface WatchStock {
+  code: string;
+  name: string;
+  price: number;
+  change_pct: number;
+  /** 距最近一次涨停的交易日偏移：0 = 扫描当日，N = T-N（交易日口径） */
+  days_since_limit_up?: number | null;
+  limit_up_date?: string | null;
+  /** 近 3 个交易日累计涨跌幅，跌超组使用 */
+  drop_3d_pct?: number | null;
+  /** 连板 / 连阳数 */
+  streak?: number | null;
+  turnover_rate?: number | null;
+  market_cap?: number | null;
+  /** 主力净流入（元），数据源降级时为 null */
+  main_inflow?: number | null;
+  limit_up_pct?: number | null;
+}
+
+export interface WatchBoard {
+  code: string;
+  name: string;
+  board_type: BoardType | string;
+  change_pct: number;
+  change_1d?: number | null;
+  change_2d?: number | null;
+  streak: number;
+  leader_name?: string | null;
+  turnover?: number | null;
+}
+
+export interface WatchStockGroup {
+  label: string;
+  hint: string;
+  count: number;
+  items: WatchStock[];
+}
+
+export interface WatchBoardGroup {
+  label: string;
+  hint: string;
+  count: number;
+  items: WatchBoard[];
+}
+
+export interface WatchScanMeta {
+  universe: number;
+  scanned: number;
+  boards_scanned: number;
+  elapsed_ms: number;
+}
+
+export interface WatchlistResponse {
+  trade_date: string;
+  generated_at: string;
+  from_cache: boolean;
+  scan: WatchScanMeta | null;
+  limit_up_recent: WatchStockGroup;
+  sharp_drop: WatchStockGroup;
+  board_streak: WatchBoardGroup;
+  sources: SourceStatus[];
+  error: string;
+}
+
+export interface WatchlistStatus {
+  trade_date: string;
+  cached: boolean;
+  generated_at: string;
+  stale: boolean;
+  scan: WatchScanMeta | null;
 }

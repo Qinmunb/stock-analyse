@@ -38,6 +38,9 @@ class NewsAnalyzeRequest(BaseModel):
     # 可选：是否让后端额外抓取全市场宽度（较慢，约 1~3 秒）。
     # None 表示采用 config.MARKET_INCLUDE_BREADTH_DEFAULT。
     include_breadth: Optional[bool] = None
+    # 可选：跳过结果缓存、强制重跑模型。用户主动点「刷新快照」时为 True
+    # （自动预热、页面刷新这类被动调用都走缓存，省掉 70~130 秒的重复推理）。
+    force: bool = False
 
 
 # 分析结果是 LLM 生成的，字段灵活，用 dict 接收。

@@ -1,0 +1,1297 @@
+# -*- coding: utf-8 -*-
+"""
+盘后自选筛选服务 (watchlist_service)
+
+收盘后一次性扫描全市场，产出三张「盘后复盘」清单：
+
+  1. 五日内涨停     近 5 个交易日出现过涨停的个股（含连板数、几日之前）
+  2. 三日内跌超 10% 收盘价相对 3 个交易日前跌幅 ≤ -10% 的个股
+  3. 连续两天收涨板块 行业板块指数最近两个交易日都收涨
+
+数据源（均为本机实测可用，避开已知被远端重置的域名）：
+
+  全市场快照  新浪 Market_Center.getHQNodeData    56 页并行 ≈ 1.7s
+  涨停池      东方财富 push2ex getTopicZTPool     5 个交易日并行 ≈ 1s
+  个股日 K    新浪 CN_MarketData.getKLineData     全市场 5573 只 ≈ 39s
+  板块指数    同花顺 行业板块指数（akshare）        90 个板块 ≈ 7~12s
+  板块快照    同花顺 行业板块一览（akshare）        90 行 ≈ 0.3s（领涨股/成交额）
+
+重要实测结论（决定实现方式）：
+  * push2his.eastmoney.com / push2.eastmoney.com 在本机被逐连接重置，
+    因此日 K 走新浪、板块走同花顺；只有 push2ex.eastmoney.com 可用。
+  * 涨停必须用「涨停池」判定，不能靠日 K 涨幅反推（20cm / ST 5cm 阈值不同，
+    且日 K 不含封板信息）。
+  * 同花顺板块接口内部未设置 requests 超时，个别请求可能长期挂住，
+    因此板块扫描走「守护线程 + 整体超时」，超时即降级为空列表，
+    不会拖住进程退出或阻塞整次扫描。
+
+设计约束：
+  * 任一数据源失败只影响自身清单，其余照常返回；
+  * 返回值固定包含三组清单对象（items 可为空数组，不会为 null）；
+  * 结果按「最新交易日」缓存：进程内 TTL + 磁盘 JSON（跨重启复用）；
+  * 同一时刻只允许一次全量扫描，并发调用者等待并复用同一次结果。
+
+缓存语义（明确选择）：
+  * 第二个并发调用者「等待」而不是拿旧结果：它会在锁上阻塞，拿到锁后命中
+    刚写入的缓存直接返回，因此不会出现两次扫描，也不会返回不一致的数据。
+"""
+
+from __future__ import annotations
+
+import json
+import queue
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Callable
+
+import requests
+
+try:  # 配置集中在 config.py，缺失时用本模块默认值，保证可独立运行
+    from config import (
+        WATCHLIST_CACHE,
+        WATCHLIST_DISK_TTL,
+        WATCHLIST_SETTLE_TIME,
+        WATCHLIST_TTL,
+    )
+except Exception:  # noqa: BLE001
+    WATCHLIST_CACHE = Path.home() / ".stock_news_watchlist.json"
+    WATCHLIST_TTL = 1800
+    WATCHLIST_DISK_TTL = 43200
+    WATCHLIST_SETTLE_TIME = "15:30"
+
+# 当日行情定稿时刻（"HH:MM"）；见 _is_settled / _recent_trade_dates
+_SETTLE_TIME = str(WATCHLIST_SETTLE_TIME or "15:30")
+
+try:  # 复用 market_service 已实测的基址与请求头
+    from services.market_service import (
+        EASTMONEY_HEADERS,
+        EASTMONEY_POOL_BASE,
+        EASTMONEY_POOL_UT,
+        SINA_HEADERS,
+    )
+except Exception:  # noqa: BLE001
+    EASTMONEY_POOL_BASE = "https://push2ex.eastmoney.com/"
+    EASTMONEY_POOL_UT = "7eea3edcaed734bea9cbfc24409ed989"
+    EASTMONEY_HEADERS = {
+        "Referer": "https://quote.eastmoney.com/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    }
+    SINA_HEADERS = {
+        "Referer": "https://finance.sina.com.cn/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    }
+
+# ============================================================
+# 常量
+# ============================================================
+
+SINA_UNIVERSE_URL = (
+    "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+    "Market_Center.getHQNodeData"
+)
+SINA_KLINE_URL = (
+    "https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+    "CN_MarketData.getKLineData"
+)
+
+UNIVERSE_PAGE_SIZE = 100
+UNIVERSE_MAX_PAGES = 60      # 实测第 56 页 73 行、第 57 页为空，留足余量
+UNIVERSE_WORKERS = 12
+KLINE_WORKERS = 32           # 实测 5573 只 ≈ 39s，成功率 100%
+POOL_WORKERS = 5
+BOARD_WORKERS = 6            # 与日 K 扫描并行，故意小于实测的 10，控制并发连接数
+
+TIMEOUT = 12.0
+KLINE_DATALEN = 6            # 只需要 6 根日 K：当日 + 前 5 日
+KLINE_TIMEOUT = 120.0        # 全市场日 K 扫描整体上限
+POOL_TIMEOUT = 30.0
+BOARD_TIMEOUT = 120.0        # 同花顺接口无内部超时，整体兜底
+BOARD_LOOKBACK_DAYS = 45     # 取板块指数的回看自然日数（覆盖长假）
+
+LIMIT_UP_LOOKBACK = 5        # 涨停回看交易日数
+DROP_LOOKBACK = 3            # 跌幅回看交易日数（相对 3 个交易日前收盘）
+DROP_THRESHOLD = -10.0       # 跌幅阈值（%）
+STREAK_DAYS = 2              # 板块连续收涨天数
+
+# 概念板块默认关闭：375 个概念板块 + 分页抓取约 15~20s，属于可选增强
+INCLUDE_CONCEPTS = False
+
+SINA_UNIVERSE_NODE = "hs_a"
+
+# 单位换算
+SINA_MKTCAP_UNIT = 10000.0    # 新浪 mktcap / nmc 单位为「万元」
+THS_AMOUNT_UNIT = 1e8         # 同花顺板块「总成交额」单位为「亿元」
+POOL_PRICE_UNIT = 1000.0      # 涨停池 p 字段为「价格 × 1000」
+
+# ============================================================
+# 小型工具（与 market_service 保持同款语义）
+# ============================================================
+
+
+def _to_float(value: Any) -> float:
+    """把数值或 '-' 统一成 float，失败返回 0.0。"""
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return float(str(value).strip())
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _opt_float(value: Any) -> float | None:
+    """保留「无数据」语义：'-' / None -> None。"""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).strip()
+    if text in ("", "-", "—", "null", "None", "nan", "NaN"):
+        return None
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _round2(value: float | None) -> float | None:
+    """统一保留两位小数；None 原样透传（前端按「无数据」渲染）。"""
+    if value is None:
+        return None
+    return round(float(value), 2)
+
+
+def _num(value: float | None) -> float | None:
+    """输出前兜底：NaN / Inf 一律转 None，保证是合法 JSON 数值。"""
+    if value is None:
+        return None
+    value = float(value)
+    if value != value or value in (float("inf"), float("-inf")):
+        return None
+    return value
+
+
+def _now_str() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _source_status(name: str, ok: bool, detail: str = "") -> dict[str, Any]:
+    """与 market_service._source_status 同构，前端可复用同一套渲染。"""
+    return {"name": name, "ok": bool(ok), "detail": detail}
+
+
+def _parallel_map(
+    items: list[Any],
+    func: Callable[[Any], Any],
+    workers: int,
+    timeout: float,
+) -> list[Any]:
+    """
+    用守护线程并行执行 func(item)，返回与 items 等长的结果列表。
+
+    失败与超时都记为 None（单条失败不影响整体），调用方据此判断成败。
+    这里刻意不用 ThreadPoolExecutor：同花顺的部分接口内部没有设置 requests
+    超时，个别请求可能长期挂住；ThreadPoolExecutor 的非守护线程会拖住解释器
+    退出，守护线程则可以在整体超时后被安全放弃。
+    """
+    results: list[Any] = [None] * len(items)
+    if not items:
+        return results
+
+    task_queue: queue.Queue = queue.Queue()
+    for index, item in enumerate(items):
+        task_queue.put((index, item))
+
+    def worker() -> None:
+        while True:
+            try:
+                index, item = task_queue.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                results[index] = func(item)
+            except Exception:  # noqa: BLE001 - 单条失败按无数据降级
+                results[index] = None
+
+    threads = [
+        threading.Thread(target=worker, daemon=True, name=f"watchlist-{i}")
+        for i in range(min(workers, len(items)))
+    ]
+    for thread in threads:
+        thread.start()
+
+    deadline = time.monotonic() + timeout
+    for thread in threads:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        thread.join(remaining)
+    return results
+
+
+# ------------------------------------------------------------
+# 同花顺 tqdm 静音
+# ------------------------------------------------------------
+
+_TQDM_LOCK = threading.Lock()
+
+
+class _SilentTqdm:
+    """akshare 会打印 tqdm 进度条到 stderr，服务端日志不需要它。"""
+
+    def __init__(self, iterable=None, **_kwargs):
+        self._iterable = iterable if iterable is not None else []
+
+    def __iter__(self):
+        return iter(self._iterable)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def update(self, *_args, **_kwargs):
+        pass
+
+    def close(self):
+        pass
+
+    def set_description(self, *_args, **_kwargs):
+        pass
+
+    def set_postfix(self, *_args, **_kwargs):
+        pass
+
+
+def _silence_akshare_tqdm() -> list[str]:
+    """
+    把已导入 akshare 子模块里的 get_tqdm 替换为静音实现。
+
+    这些模块用的是 `from akshare.utils.tqdm import get_tqdm`，名字在模块加载时
+    就绑定到了各自命名空间，所以必须逐模块改属性，改 akshare.utils.tqdm 无效。
+    """
+    patched: list[str] = []
+    with _TQDM_LOCK:
+        for name, module in list(sys.modules.items()):
+            if not name.startswith("akshare") or module is None:
+                continue
+            if getattr(module, "get_tqdm", None) is None:
+                continue
+            module.get_tqdm = lambda enable=True: _SilentTqdm  # noqa: ARG005
+            patched.append(name)
+    return patched
+
+
+# ============================================================
+# 交易日
+# ============================================================
+
+
+def _settle_moment() -> datetime:
+    """
+    当日行情的「定稿时刻」（本地时间）。
+
+    默认 15:30：收盘 15:00 后再留半小时缓冲，等涨停池 / 日 K 落地。
+    解析失败时退回 15:30，绝不抛异常打断扫描。
+    """
+    try:
+        hour, minute = _SETTLE_TIME.split(":")
+        now = datetime.now()
+        return now.replace(hour=int(hour), minute=int(minute), second=0, microsecond=0)
+    except Exception:  # noqa: BLE001 - 配置写错时用默认值
+        now = datetime.now()
+        return now.replace(hour=15, minute=30, second=0, microsecond=0)
+
+
+def _is_settled(day: str) -> bool:
+    """
+    该交易日是否已「收盘定稿」。
+
+    关键：跨零点后 `date.today()` 会跳到次日，但前一日才是真正已定稿的交易日。
+    例如 2026-10-15 00:11 发起扫描时，今天（10-15）尚未开盘，
+    最新已定稿交易日应当是 10-14 —— 否则会拿到空/半截的当日数据，
+    并把它当成「最新交易日」缓存一整天。
+    """
+    try:
+        target = date.fromisoformat(day)
+    except Exception:  # noqa: BLE001 - 日历里出现脏数据时视为未定稿
+        return False
+    today = date.today()
+    if target < today:
+        return True
+    if target > today:
+        return False
+    return datetime.now() >= _settle_moment()
+
+
+def _recent_trade_dates(count: int) -> list[str]:
+    """
+    最近 count 个「已收盘定稿」交易日（ISO 字符串，升序）。
+
+    窗口的最后一个元素就是当前最新交易日（即 trade_date 本身），
+    因此 limit_up_dates = _recent_trade_dates(5) 表示「近 5 个交易日，含最新交易日」。
+
+    优先用 trading_calendar 的节假日日历（含国庆等长假），
+    日历不可用时回退为「跳过周末」的近似值。
+    """
+    try:
+        from trading_calendar import load_trading_dates
+
+        dates = load_trading_dates()
+        if dates:
+            past = sorted(d for d in dates if _is_settled(d))
+            if past:
+                return past[-count:]
+    except Exception as exc:  # noqa: BLE001 - 日历失败不应阻断扫描
+        print(f"  [Watchlist] 交易日历不可用，回退按周末推算: {exc}")
+
+    fallback: list[str] = []
+    cursor = date.today()
+    if not _is_settled(cursor.isoformat()):
+        # 今天还没定稿：回退序列从昨天开始，避免把未收盘的当天算进去
+        cursor -= timedelta(days=1)
+    while len(fallback) < count:
+        if cursor.weekday() < 5:
+            fallback.append(cursor.isoformat())
+        cursor -= timedelta(days=1)
+    return sorted(fallback)
+
+
+def _latest_trade_date() -> str:
+    """最新「已定稿」交易日：trade_date 字段与磁盘缓存键都由它决定。"""
+    dates = _recent_trade_dates(1)
+    return dates[-1] if dates else date.today().isoformat()
+
+
+# ============================================================
+# 数据源 1：全市场快照（新浪）
+# ============================================================
+
+
+def _universe_page(page: int) -> list[dict[str, Any]]:
+    """拉取一页全市场快照；失败重试一次后返回空列表。"""
+    params = {
+        "page": page,
+        "num": UNIVERSE_PAGE_SIZE,
+        "sort": "symbol",
+        "asc": 1,
+        "node": SINA_UNIVERSE_NODE,
+    }
+    for _ in range(2):
+        try:
+            resp = requests.get(SINA_UNIVERSE_URL, params=params, headers=SINA_HEADERS, timeout=TIMEOUT)
+            resp.raise_for_status()
+            rows = resp.json()
+            return rows if isinstance(rows, list) else []
+        except Exception:  # noqa: BLE001 - 单页失败不影响其他页
+            continue
+    return []
+
+
+def _fetch_universe() -> dict[str, dict[str, Any]]:
+    """
+    全市场 A 股快照，返回 {code: {...}}。
+
+    实测：56 页并行 ≈ 1.7s，共 5573 只（含京市/科创/创业板）。
+    遇到空页即认为已到末页（第 57 页实测为空）。
+    """
+    pages = list(range(1, UNIVERSE_MAX_PAGES + 1))
+    with ThreadPoolExecutor(max_workers=UNIVERSE_WORKERS, thread_name_prefix="wl-uni") as pool:
+        page_results = list(pool.map(_universe_page, pages))
+
+    universe: dict[str, dict[str, Any]] = {}
+    for rows in page_results:
+        if not rows:
+            continue
+        for row in rows:
+            code = str(row.get("code") or "").strip()
+            if not code:
+                continue
+            market_cap = _opt_float(row.get("mktcap"))
+            universe[code] = {
+                "code": code,
+                "symbol": str(row.get("symbol") or "").strip(),
+                "name": str(row.get("name") or "").strip(),
+                "price": _opt_float(row.get("trade")),
+                "change_pct": _opt_float(row.get("changepercent")),
+                "turnover_rate": _opt_float(row.get("turnoverratio")),
+                "market_cap": _num(market_cap * SINA_MKTCAP_UNIT) if market_cap is not None else None,
+            }
+    return universe
+
+
+# ============================================================
+# 数据源 2：涨停池（东方财富 push2ex）
+# ============================================================
+
+
+def _fetch_limit_up_pool(trade_date: str) -> list[dict[str, Any]]:
+    """
+    拉取某个交易日的涨停池（含连板数 lbc、换手 hs、行业 hybk）。
+
+    trade_date 为 ISO 字符串；失败返回空列表。
+    """
+    compact = trade_date.replace("-", "")
+    params = {
+        "ut": EASTMONEY_POOL_UT,
+        "dpt": "wz.ztzt",
+        "Pageindex": 0,
+        "pagesize": 300,
+        "sort": "fbt:asc",
+        "date": compact,
+    }
+    try:
+        resp = requests.get(
+            EASTMONEY_POOL_BASE + "getTopicZTPool",
+            params=params,
+            headers=EASTMONEY_HEADERS,
+            timeout=TIMEOUT,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+    except Exception as exc:  # noqa: BLE001 - 单日失败不影响其他日
+        print(f"  [Watchlist] 涨停池 {trade_date} 拉取失败: {exc}")
+        return []
+
+    data = payload.get("data") or {}
+    pool = data.get("pool") or []
+    if not isinstance(pool, list):
+        return []
+
+    rows: list[dict[str, Any]] = []
+    for item in pool:
+        code = str(item.get("c") or "").strip()
+        if not code:
+            continue
+        rows.append(
+            {
+                "code": code,
+                "name": str(item.get("n") or "").strip(),
+                "date": trade_date,
+                "change_pct": _opt_float(item.get("zdp")),
+                "streak": int(_to_float(item.get("lbc")) or 1),
+                "turnover_rate": _opt_float(item.get("hs")),
+                "price": _num(_to_float(item.get("p")) / POOL_PRICE_UNIT)
+                if _opt_float(item.get("p")) is not None
+                else None,
+            }
+        )
+    return rows
+
+
+def _fetch_limit_up_pools(trade_dates: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """并行拉取多个交易日的涨停池，返回 {trade_date: [rows]}（含失败的空列表）。"""
+    rows_by_date = _parallel_map(trade_dates, _fetch_limit_up_pool, POOL_WORKERS, POOL_TIMEOUT)
+    return {
+        trade_date: (rows or [])
+        for trade_date, rows in zip(trade_dates, rows_by_date)
+    }
+
+
+# ============================================================
+# 数据源 3：个股日 K（新浪）
+# ============================================================
+
+
+def _fetch_kline_stats(symbol: str) -> dict[str, Any] | None:
+    """
+    拉取单只个股最近 6 根日 K，计算区间涨跌幅。
+
+    区间口径：以「当日收盘 / N 个交易日前收盘 - 1」为准。
+      3 日跌幅 = closes[-1]/closes[-4]-1
+      5 日跌幅 = closes[-1]/closes[-6]-1
+    实测参考：600519 在 2026-10-12/13/14 收盘 1288.00/1274.89/1286.00，
+    对应 3 日 = 1286.00/1288.00-1 = +1.82%；688110 同期 104.38 -> 61.17
+    = -41.40%，与公开行情一致，说明这里必须用 closes[-4] 而不是 closes[-3]。
+    """
+    if not symbol:
+        return None
+    url = f"{SINA_KLINE_URL}?symbol={symbol}&scale=240&ma=no&datalen={KLINE_DATALEN}"
+    try:
+        resp = requests.get(url, headers=SINA_HEADERS, timeout=TIMEOUT)
+        resp.raise_for_status()
+        bars = resp.json()
+    except Exception:  # noqa: BLE001 - 单只失败按无数据处理
+        return None
+    if not isinstance(bars, list) or len(bars) < 4:
+        return None
+
+    closes: list[float] = []
+    for bar in bars:
+        value = _opt_float(bar.get("close") if isinstance(bar, dict) else None)
+        if value is None:
+            continue
+        closes.append(value)
+    if len(closes) < 4 or not closes[3]:
+        return None
+
+    change_3d = (closes[-1] / closes[-4] - 1.0) * 100.0
+    change_5d = (closes[-1] / closes[-6] - 1.0) * 100.0 if len(closes) >= 6 and closes[-6] else None
+    return {
+        "change_3d": _round2(change_3d),
+        "change_5d": _round2(change_5d),
+        "close": _round2(closes[-1]),
+    }
+
+
+def _fetch_klines(universe: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """全市场日 K 扫描，返回 {code: {change_3d, change_5d, close}}。"""
+    symbols = [row["symbol"] for row in universe.values() if row.get("symbol")]
+    stats = _parallel_map(symbols, _fetch_kline_stats, KLINE_WORKERS, KLINE_TIMEOUT)
+    code_by_symbol = {
+        row["symbol"]: code for code, row in universe.items() if row.get("symbol")
+    }
+    out: dict[str, dict[str, Any]] = {}
+    for symbol, stat in zip(symbols, stats):
+        if stat is None:
+            continue
+        code = code_by_symbol.get(symbol)
+        if code:
+            out[code] = stat
+    return out
+
+
+# ============================================================
+# 数据源 4：行业板块（同花顺 / akshare）
+# ================================================------------
+
+
+def _pick_column(frame, keywords: tuple[str, ...], default: str | None = None) -> str | None:
+    """按关键词在 DataFrame 列名里找一列，找不到用 default。"""
+    for column in frame.columns:
+        text = str(column)
+        if any(keyword in text for keyword in keywords):
+            return column
+    return default
+
+
+def _fetch_board_names(concept: bool = False) -> list[tuple[str, str]]:
+    """板块 (name, code) 列表；行业 90 个，概念 375 个。"""
+    try:
+        import akshare as ak
+
+        _silence_akshare_tqdm()
+        if concept:
+            frame = ak.stock_board_concept_name_ths()
+        else:
+            frame = ak.stock_board_industry_name_ths()
+        name_col = _pick_column(frame, ("name", "名称"), frame.columns[0])
+        code_col = _pick_column(frame, ("code", "代码"), frame.columns[1])
+        return [
+            (str(row[name_col]).strip(), str(row[code_col]).strip())
+            for _, row in frame.iterrows()
+            if str(row[name_col]).strip()
+        ]
+    except Exception as exc:  # noqa: BLE001 - 板块源失败只影响第三张清单
+        print(f"  [Watchlist] 板块名称获取失败: {exc}")
+        return []
+
+
+def _fetch_board_summary(concept: bool = False) -> dict[str, dict[str, Any]]:
+    """
+    板块当日快照：领涨股、总成交额、涨跌幅。
+
+    实测 90 个行业板块 ≈ 0.23s，是本模块最便宜的板块数据源。
+    """
+    try:
+        import akshare as ak
+
+        _silence_akshare_tqdm()
+        frame = (
+            ak.stock_board_concept_summary_ths()
+            if concept and hasattr(ak, "stock_board_concept_summary_ths")
+            else ak.stock_board_industry_summary_ths()
+        )
+        name_col = _pick_column(frame, ("板块", "名称"), frame.columns[1])
+        change_col = _pick_column(frame, ("涨跌幅",))
+        amount_col = _pick_column(frame, ("总成交额",))
+        leader_col = _pick_column(frame, ("领涨股-", "领涨股"))
+        summary: dict[str, dict[str, Any]] = {}
+        for _, row in frame.iterrows():
+            name = str(row.get(name_col, "")).strip()
+            if not name:
+                continue
+            amount = _opt_float(row.get(amount_col)) if amount_col else None
+            summary[name] = {
+                "leader_name": str(row.get(leader_col, "")).strip() if leader_col else "",
+                "turnover": _num(amount * THS_AMOUNT_UNIT) if amount is not None else None,
+                "change_pct": _round2(_opt_float(row.get(change_col))) if change_col else None,
+            }
+        return summary
+    except Exception as exc:  # noqa: BLE001
+        print(f"  [Watchlist] 板块快照获取失败: {exc}")
+        return {}
+
+
+def _fetch_board_history(item: tuple[str, str], start_date: str, end_date: str) -> dict[str, Any] | None:
+    """单个板块的区间日线，返回 {name, change_1d, change_2d, streak}。"""
+    name, code = item
+    try:
+        import akshare as ak
+
+        frame = ak.stock_board_industry_index_ths(
+            symbol=name, start_date=start_date, end_date=end_date
+        )
+        close_col = _pick_column(frame, ("收盘价", "收盘"), frame.columns[4])
+        closes: list[float] = []
+        for _, row in frame.iterrows():
+            value = _opt_float(row.get(close_col))
+            if value is not None and value > 0:
+                closes.append(value)
+        if len(closes) < STREAK_DAYS + 1:
+            return None
+        changes = [
+            (closes[i] / closes[i - 1] - 1.0) * 100.0
+            for i in range(1, len(closes))
+            if closes[i - 1]
+        ]
+        if not changes:
+            return None
+        up_streak = 0
+        for value in reversed(changes):
+            if value > 0:
+                up_streak += 1
+            else:
+                break
+        return {
+            "name": name,
+            "code": code,
+            "change_1d": _round2(changes[-1]),
+            "change_2d": _round2(changes[-2]) if len(changes) >= 2 else None,
+            "streak": up_streak,
+        }
+    except Exception:  # noqa: BLE001 - 单个板块失败不影响其他板块
+        return None
+
+
+def _fetch_streak_boards(trade_date: str, concept: bool = False) -> dict[str, Any]:
+    """
+    连续收涨板块扫描，返回 {boards: [...], scanned: N, ok: bool}。
+
+    判定：板块指数最近两个交易日都收涨（涨跌幅 > 0）。
+    """
+    boards = _fetch_board_names(concept=concept)
+    if not boards:
+        return {"boards": [], "scanned": 0, "ok": False}
+
+    end_date = trade_date.replace("-", "")
+    start = datetime.strptime(trade_date, "%Y-%m-%d") - timedelta(days=BOARD_LOOKBACK_DAYS)
+    start_date = start.strftime("%Y%m%d")
+
+    histories = _parallel_map(
+        boards,
+        lambda item: _fetch_board_history(item, start_date, end_date),
+        BOARD_WORKERS,
+        BOARD_TIMEOUT,
+    )
+    summary = _fetch_board_summary(concept=concept)
+
+    streaks: list[dict[str, Any]] = []
+    for history in histories:
+        if not history:
+            continue
+        if history["streak"] < STREAK_DAYS:
+            continue
+        extra = summary.get(history["name"], {})
+        change_1d = history["change_1d"]
+        change_2d = history["change_2d"]
+        change_sum = (
+            _round2((change_1d or 0.0) + (change_2d or 0.0))
+            if change_1d is not None and change_2d is not None
+            else None
+        )
+        streaks.append(
+            {
+                "code": history["code"],
+                "name": history["name"],
+                "board_type": "concept" if concept else "industry",
+                # change_pct 复用为「两日累计涨幅」，与前端契约中的合并口径一致
+                "change_pct": change_sum,
+                "change_1d": change_1d,
+                "change_2d": change_2d,
+                "streak": STREAK_DAYS,
+                "leader_name": extra.get("leader_name") or "",
+                "turnover": extra.get("turnover"),
+                # 兼容旧契约字段名
+                "change_last": change_1d,
+                "change_prev": change_2d,
+                "change_sum": change_sum,
+            }
+        )
+
+    streaks.sort(key=lambda row: (row["change_sum"] is None, -(row["change_sum"] or 0.0), row["code"]))
+    return {
+        "boards": streaks,
+        "scanned": sum(1 for history in histories if history),
+        "ok": bool(histories and any(histories)),
+    }
+
+
+# ============================================================
+# 缓存
+# ============================================================
+
+_CACHE_LOCK = threading.Lock()          # 保护内存缓存 + 磁盘缓存的读写
+_SCAN_LOCK = threading.Lock()           # 保证同一时刻只有一次全量扫描
+# from_disk 记录「这一份内存缓存是不是开机后从磁盘恢复来的」：
+# 磁盘恢复的数据在后续内存命中时依然应该报 from_disk=True，
+# 否则第二个并发调用者会把「读盘得到的旧数据」误报成「本进程刚扫出来的」。
+_MEM_CACHE: dict[str, Any] = {
+    "trade_date": None,
+    "at": 0.0,
+    "payload": None,
+    "from_disk": False,
+}
+_LAST_SCAN: dict[str, Any] = {"payload": None}
+
+
+def _disk_cache_path() -> Path:
+    return Path(WATCHLIST_CACHE)
+
+
+def _load_disk_cache(trade_date: str) -> dict[str, Any] | None:
+    """读取磁盘缓存；仅当 trade_date 一致且未过期时复用。"""
+    path = _disk_cache_path()
+    try:
+        if not path.exists():
+            return None
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            return None
+        if str(payload.get("trade_date") or "") != trade_date:
+            return None
+        saved_at = _opt_float(payload.get("saved_at_epoch"))
+        if saved_at is not None and time.time() - saved_at > WATCHLIST_DISK_TTL:
+            return None
+        result = payload.get("payload")
+        return result if isinstance(result, dict) else None
+    except Exception as exc:  # noqa: BLE001 - 缓存损坏按无缓存处理
+        print(f"  [Watchlist] 磁盘缓存读取失败: {exc}")
+        return None
+
+
+def _save_disk_cache(trade_date: str, payload: dict[str, Any]) -> None:
+    """写盘失败不影响本次返回。"""
+    path = _disk_cache_path()
+    try:
+        path.write_text(
+            json.dumps(
+                {
+                    "trade_date": trade_date,
+                    "saved_at": _now_str(),
+                    "saved_at_epoch": time.time(),
+                    "payload": payload,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"  [Watchlist] 磁盘缓存写入失败: {exc}")
+
+
+def clear_cache() -> None:
+    """清空内存缓存（测试或手动刷新时使用）。"""
+    with _CACHE_LOCK:
+        _MEM_CACHE.update(
+            {"trade_date": None, "at": 0.0, "payload": None, "from_disk": False}
+        )
+
+
+def cache_state() -> dict[str, Any]:
+    """
+    只读探测缓存状态，不触发扫描（供 /api/watchlist/status 使用）。
+
+    stale=True 表示磁盘上有缓存，但它的 trade_date 不是当前最新交易日。
+    """
+    trade_date = _latest_trade_date()
+    with _CACHE_LOCK:
+        mem = _MEM_CACHE.get("payload")
+        if mem is not None and _MEM_CACHE.get("trade_date") == trade_date:
+            return {
+                "trade_date": trade_date,
+                "cached": True,
+                "generated_at": mem.get("generated_at", ""),
+                "scan": mem.get("scan"),
+                "stale": False,
+            }
+        disk = _load_disk_cache(trade_date)
+        if disk is not None:
+            return {
+                "trade_date": trade_date,
+                "cached": True,
+                "generated_at": disk.get("generated_at", ""),
+                "scan": disk.get("scan"),
+                "stale": False,
+            }
+
+    stale_at = ""
+    stale_date = ""
+    try:
+        path = _disk_cache_path()
+        if path.exists():
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict) and payload.get("payload"):
+                stale_date = str(payload.get("trade_date") or "")
+                stale_at = str((payload.get("payload") or {}).get("generated_at") or "")
+    except Exception:  # noqa: BLE001
+        pass
+
+    return {
+        "trade_date": trade_date,
+        "cached": False,
+        "generated_at": stale_at,
+        "scan": None,
+        "stale": bool(stale_date and stale_date != trade_date),
+    }
+
+
+# ============================================================
+# 结果组装
+# ============================================================
+
+
+def _empty_groups() -> dict[str, Any]:
+    """三组清单的空壳：前端直接读 .items，因此永不为 null。"""
+    return {
+        "limit_up_recent": {
+            "label": "五日内涨停",
+            "hint": "5 个交易日内出现过涨停，最近一次涨停日与连板数见明细",
+            "count": 0,
+            "items": [],
+        },
+        "sharp_drop": {
+            "label": "三日内跌超 10%",
+            "hint": "近 3 个交易日累计跌幅超过 10%",
+            "count": 0,
+            "items": [],
+        },
+        "board_streak": {
+            "label": "连续两天收涨板块",
+            "hint": "板块指数连续两个交易日收涨",
+            "count": 0,
+            "items": [],
+        },
+    }
+
+
+def _build_limit_up_items(
+    pools: dict[str, list[dict[str, Any]]],
+    trade_dates: list[str],
+    universe: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    合并 5 日涨停池 -> 五日内涨停清单。
+
+    同一只股票可能多日涨停：limit_up_days 记录全部涨停日，
+    limit_up_date/streak/limit_up_pct 取「最近一次」涨停日的数据。
+
+    trade_dates 为升序的「近 N 个已定稿交易日」，最后一个元素即当前
+    trade_date（最新交易日）。因此：
+
+      days_since_limit_up = 0  -> 最后一次涨停就发生在 trade_date 当天（今日涨停）
+      days_since_limit_up = N  -> 最后一次涨停在 trade_date 往前第 N 个交易日
+
+    即：按「交易日」计数（跳过周末与节假日，不是自然日），
+    0 表示 trade_date 自身；前端 0 渲染为「今日涨停」，N 渲染为「T-N」。
+    """
+    merged: dict[str, dict[str, Any]] = {}
+    for trade_date in trade_dates:
+        for row in pools.get(trade_date, []):
+            entry = merged.setdefault(
+                row["code"],
+                {"code": row["code"], "name": row["name"], "days": [], "last": None},
+            )
+            entry["days"].append(trade_date)
+            if entry["last"] is None or trade_date > entry["last"]["date"]:
+                entry["last"] = row
+            if not entry["name"]:
+                entry["name"] = row["name"]
+
+    day_index = {trade_date: index for index, trade_date in enumerate(trade_dates)}
+    last_index = len(trade_dates) - 1
+    items: list[dict[str, Any]] = []
+    for code, entry in merged.items():
+        quote = universe.get(code) or {}
+        last = entry["last"] or {}
+        days = sorted(set(entry["days"]))
+        last_day = days[-1] if days else ""
+        # 交易日偏移：0 = trade_date 当天，N = trade_date 往前第 N 个交易日
+        days_since = (last_index - day_index.get(last_day, last_index))
+        price = quote.get("price")
+        if price is None:
+            price = last.get("price")
+        change_pct = quote.get("change_pct")
+        if change_pct is None:
+            change_pct = last.get("change_pct")
+        turnover_rate = quote.get("turnover_rate")
+        if turnover_rate is None:
+            turnover_rate = last.get("turnover_rate")
+        market_cap = quote.get("market_cap")
+        items.append(
+            {
+                "code": code,
+                "name": quote.get("name") or entry["name"] or last.get("name") or "",
+                "price": _round2(price),
+                "change_pct": _round2(change_pct),
+                "days_since_limit_up": int(days_since),
+                "limit_up_date": last_day,
+                "streak": int(last.get("streak") or 1),
+                "turnover_rate": _round2(turnover_rate),
+                "market_cap": _num(market_cap),
+                "limit_up_pct": _round2(last.get("change_pct")),
+                # 主力净流入暂无可用数据源（push2 全域被重置），契约允许 null
+                "main_inflow": None,
+                # 兼容旧契约字段名
+                "limit_up_days": days,
+                "last_limit_up": last_day,
+                "limit_up_count": len(days),
+            }
+        )
+
+    items.sort(key=lambda row: (row["days_since_limit_up"], row["code"]))
+    return items
+
+
+def _build_drop_items(
+    klines: dict[str, dict[str, Any]],
+    universe: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """三日内跌幅 ≤ -10% 的个股清单，按跌幅从大到小（最差在前）排序。"""
+    items: list[dict[str, Any]] = []
+    for code, stat in klines.items():
+        change_3d = stat.get("change_3d")
+        if change_3d is None or change_3d > DROP_THRESHOLD:
+            continue
+        quote = universe.get(code) or {}
+        price = quote.get("price")
+        if price is None:
+            price = stat.get("close")
+        items.append(
+            {
+                "code": code,
+                "name": quote.get("name") or "",
+                "price": _round2(price),
+                "change_pct": _round2(quote.get("change_pct")),
+                "drop_3d_pct": _round2(change_3d),
+                "days": DROP_LOOKBACK,
+                "turnover_rate": _round2(quote.get("turnover_rate")),
+                "market_cap": _num(quote.get("market_cap")),
+                "main_inflow": None,
+                # 兼容旧契约字段名
+                "change_3d": _round2(change_3d),
+                "change_5d": _round2(stat.get("change_5d")),
+            }
+        )
+
+    items.sort(key=lambda row: (row["drop_3d_pct"] if row["drop_3d_pct"] is not None else 0.0, row["code"]))
+    return items
+
+
+def _build_result(
+    trade_date: str,
+    generated_at: str,
+    elapsed_ms: int,
+    universe: dict[str, dict[str, Any]],
+    klines: dict[str, dict[str, Any]],
+    pools: dict[str, list[dict[str, Any]]],
+    limit_up_dates: list[str],
+    boards: list[dict[str, Any]],
+    boards_scanned: int,
+    sources: list[dict[str, Any]],
+    from_disk: bool = False,
+) -> dict[str, Any]:
+    """把各数据源的原始结果组装成前端契约结构。"""
+    limit_up_items = _build_limit_up_items(pools, limit_up_dates, universe)
+    drop_items = _build_drop_items(klines, universe)
+
+    # 交集：近期涨停过、随后又跌超 10% 的股票，信号最强，单独成组
+    drop_by_code = {row["code"]: row for row in drop_items}
+    limit_up_by_code = {row["code"]: row for row in limit_up_items}
+    both_items: list[dict[str, Any]] = []
+    for code, drop in drop_by_code.items():
+        limit_up = limit_up_by_code.get(code)
+        if not limit_up:
+            continue
+        merged = dict(drop)
+        merged["last_limit_up"] = limit_up["last_limit_up"]
+        merged["limit_up_count"] = limit_up["limit_up_count"]
+        merged["limit_up_days"] = limit_up["limit_up_days"]
+        merged["limit_up_streak"] = limit_up["streak"]
+        both_items.append(merged)
+    both_items.sort(
+        key=lambda row: (row["drop_3d_pct"] if row["drop_3d_pct"] is not None else 0.0, row["code"])
+    )
+
+    groups = _empty_groups()
+    groups["limit_up_recent"]["count"] = len(limit_up_items)
+    groups["limit_up_recent"]["items"] = limit_up_items
+    groups["sharp_drop"]["count"] = len(drop_items)
+    groups["sharp_drop"]["items"] = drop_items
+    groups["board_streak"]["count"] = len(boards)
+    groups["board_streak"]["items"] = boards
+
+    groups["board_streak"]["scanned"] = boards_scanned
+
+    result: dict[str, Any] = {
+        "trade_date": trade_date,
+        "generated_at": generated_at,
+        "as_of": generated_at,      # 旧契约字段名，与 generated_at 同值
+        "from_cache": False,        # 由 _mark_cache 按命中情况覆写
+        "from_disk": from_disk,
+        "scan": {
+            "universe": len(universe),
+            "scanned": len(universe),
+            "klines_scanned": len(klines),
+            "boards_scanned": boards_scanned,
+            "elapsed_ms": int(elapsed_ms),
+        },
+        "sources": sources,
+        "error": "",
+    }
+    result.update(groups)
+
+    # ---- 兼容旧契约：平铺键名 + 交集清单 ----
+    result["scanned"] = len(universe)
+    result["limit_up_days"] = list(limit_up_dates)
+    result["limit_up_stocks"] = limit_up_items
+    result["plunge_stocks"] = drop_items
+    result["both_stocks"] = both_items
+    result["streak_boards"] = boards
+
+    return result
+
+
+def _degraded_result(trade_date: str, message: str, elapsed_ms: int, sources: list[dict[str, Any]]) -> dict[str, Any]:
+    """全部数据源都不可用时的降级结果：结构完整、error 非空。"""
+    result = _build_result(
+        trade_date=trade_date,
+        generated_at=_now_str(),
+        elapsed_ms=elapsed_ms,
+        universe={},
+        klines={},
+        pools={},
+        limit_up_dates=[],
+        boards=[],
+        boards_scanned=0,
+        sources=sources,
+    )
+    result["error"] = message
+    return result
+
+
+# ============================================================
+# 主流程
+# ============================================================
+
+
+def _scan(force: bool = False) -> dict[str, Any]:
+    """真正执行一次全量扫描（调用方需已持有 _SCAN_LOCK）。"""
+    started = time.monotonic()
+    trade_date = _latest_trade_date()
+    limit_up_dates = _recent_trade_dates(LIMIT_UP_LOOKBACK)
+    sources: list[dict[str, Any]] = []
+
+    # 第一步：全市场快照（后续所有清单都要用它补名称/现价）
+    try:
+        universe = _fetch_universe()
+        universe_error = ""
+    except Exception as exc:  # noqa: BLE001
+        universe = {}
+        universe_error = str(exc)
+    sources.append(
+        _source_status(
+            "新浪行情",
+            bool(universe),
+            f"{len(universe)} 只" if universe else f"失败: {universe_error or '无数据'}",
+        )
+    )
+
+    # 第二步：日 K 扫描 / 涨停池 / 板块扫描三路并行（彼此无依赖）
+    klines: dict[str, dict[str, Any]] = {}
+    pools: dict[str, list[dict[str, Any]]] = {}
+    board_result: dict[str, Any] = {"boards": [], "scanned": 0, "ok": False}
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="wl-scan") as pool:
+        futures = {}
+        if universe:
+            futures[pool.submit(_fetch_klines, universe)] = "klines"
+        futures[pool.submit(_fetch_limit_up_pools, limit_up_dates)] = "pools"
+        futures[pool.submit(_fetch_streak_boards, trade_date, INCLUDE_CONCEPTS)] = "boards"
+        for future in as_completed(futures):
+            kind = futures[future]
+            try:
+                value = future.result()
+            except Exception as exc:  # noqa: BLE001 - 单路失败不影响其他路
+                print(f"  [Watchlist] {kind} 扫描失败: {exc}")
+                value = None
+            if kind == "klines" and isinstance(value, dict):
+                klines = value
+            elif kind == "pools" and isinstance(value, dict):
+                pools = value
+            elif kind == "boards" and isinstance(value, dict):
+                board_result = value
+
+    pool_total = sum(len(rows) for rows in pools.values())
+    pools_ok = any(pools.get(day) for day in limit_up_dates)
+    sources.append(
+        _source_status(
+            "东财涨停池",
+            pools_ok,
+            f"{len([d for d in limit_up_dates if pools.get(d)])}/{len(limit_up_dates)} 个交易日 共 {pool_total} 条",
+        )
+    )
+    sources.append(
+        _source_status(
+            "新浪日K",
+            bool(klines),
+            f"{len(klines)}/{len(universe)} 只" if universe else "无股票池",
+        )
+    )
+    sources.append(
+        _source_status(
+            "同花顺板块",
+            bool(board_result.get("ok")),
+            f"{board_result.get('scanned', 0)} 个板块，连日上涨 {len(board_result.get('boards') or [])} 个",
+        )
+    )
+
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+
+    if not universe and not klines and not pool_total and not board_result.get("boards"):
+        return _degraded_result(
+            trade_date,
+            "全部数据源均不可用（新浪行情 / 东财涨停池 / 新浪日K / 同花顺板块），请稍后重试",
+            elapsed_ms,
+            sources,
+        )
+
+    result = _build_result(
+        trade_date=trade_date,
+        generated_at=_now_str(),
+        elapsed_ms=elapsed_ms,
+        universe=universe,
+        klines=klines,
+        pools=pools,
+        limit_up_dates=limit_up_dates,
+        boards=board_result.get("boards") or [],
+        boards_scanned=int(board_result.get("scanned") or 0),
+        sources=sources,
+    )
+    if not universe:
+        result["error"] = "全市场快照获取失败，现价/换手率/市值可能缺失"
+    return result
+
+
+def build_watchlist(force: bool = False) -> dict[str, Any]:
+    """
+    盘后自选筛选主入口。
+
+    force=True 绕过内存与磁盘缓存，强制重扫（约 40~50 秒）。
+    默认按最新交易日复用缓存：命中即近零耗时返回。
+
+    并发语义：同一时刻只跑一次扫描，第二个调用者会在 _SCAN_LOCK 上「等待」，
+    取得锁后命中刚写入的缓存直接返回，因此既不会重复扫描，也不会拿到不一致数据。
+    """
+    trade_date = _latest_trade_date()
+
+    if not force:
+        with _CACHE_LOCK:
+            if (
+                _MEM_CACHE.get("payload") is not None
+                and _MEM_CACHE.get("trade_date") == trade_date
+                and time.monotonic() - float(_MEM_CACHE.get("at") or 0.0) < WATCHLIST_TTL
+            ):
+                return _mark_cache(
+                    _MEM_CACHE["payload"], from_disk=bool(_MEM_CACHE.get("from_disk"))
+                )
+
+        with _SCAN_LOCK:
+            # 双检：可能在等锁期间已经有别的线程写好了缓存
+            if not force:
+                with _CACHE_LOCK:
+                    if (
+                        _MEM_CACHE.get("payload") is not None
+                        and _MEM_CACHE.get("trade_date") == trade_date
+                        and time.monotonic() - float(_MEM_CACHE.get("at") or 0.0) < WATCHLIST_TTL
+                    ):
+                        return _mark_cache(
+                            _MEM_CACHE["payload"], from_disk=bool(_MEM_CACHE.get("from_disk"))
+                        )
+
+            disk = _load_disk_cache(trade_date)
+            if disk is not None:
+                with _CACHE_LOCK:
+                    _MEM_CACHE.update(
+                        {
+                            "trade_date": trade_date,
+                            "at": time.monotonic(),
+                            "payload": disk,
+                            "from_disk": True,
+                        }
+                    )
+                # 磁盘命中：本次进程并没有重新扫描，数据来自上一次写盘
+                return _mark_cache(disk, from_disk=True)
+
+            result = _scan(force=True)
+            with _CACHE_LOCK:
+                _MEM_CACHE.update(
+                    {
+                        "trade_date": trade_date,
+                        "at": time.monotonic(),
+                        "payload": result,
+                        "from_disk": False,
+                    }
+                )
+            _save_disk_cache(trade_date, result)
+            return _mark_cache(result, from_cache=False, from_disk=False)
+
+    # force=True：同样串行，避免与普通请求重复扫描
+    with _SCAN_LOCK:
+        result = _scan(force=True)
+        with _CACHE_LOCK:
+            _MEM_CACHE.update(
+                {
+                    "trade_date": trade_date,
+                    "at": time.monotonic(),
+                    "payload": result,
+                    "from_disk": False,
+                }
+            )
+        _save_disk_cache(trade_date, result)
+        return _mark_cache(result, from_cache=False, from_disk=False)
+
+
+def degraded_payload(message: str) -> dict[str, Any]:
+    """
+    把任意异常包装成结构完整的降级响应（供路由层兜底使用）。
+
+    三组清单对象始终存在且 items 为空数组，前端无需为异常路径写第二套分支。
+    """
+    return _degraded_result(_latest_trade_date(), message, 0, [])
+
+
+def _mark_cache(
+    payload: dict[str, Any],
+    from_cache: bool = True,
+    from_disk: bool | None = None,
+) -> dict[str, Any]:
+    """
+    给结果打上缓存标记后返回。
+
+    发布「浅拷贝」：调用方可能就地读取，但不应该改动进程内缓存本体。
+
+    from_disk 必须由调用方显式指定：缓存命中有两种来源（内存 / 开机后从磁盘
+    恢复），而磁盘里存的那份 payload 自带的 from_disk 是「写盘当时」的值，
+    直接沿用会把「重启后读盘」误报成「没走缓存」。
+    """
+    clone = dict(payload)
+    clone["from_cache"] = from_cache
+    if from_disk is not None:
+        clone["from_disk"] = from_disk
+    return clone

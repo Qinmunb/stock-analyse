@@ -1,24 +1,27 @@
 # 股票监测 · Pre-market Operations Desk
 
-A 股盘前决策工作台：盘前新闻聚合 + AI 综合分析 + 盘中板块监测 + 自然语言智能选股。
+A 股盘前决策工作台：盘前新闻聚合 + AI 综合分析 + 盘中板块监测 + 盘后自选筛选。
 
 面向个人投资者在开盘前用最短时间浏览隔夜与盘前信息，形成当天的观察重点。
 
 ## 功能
 
-- **盘前新闻聚合** — 自动抓取财经新闻，经豆包（火山引擎 ARK）大模型综合分析与解读
+- **盘前新闻聚合** — 顶部一键抓取财经新闻，经豆包（火山引擎 ARK）大模型综合分析与解读。抓取与 AI 研判分两段返回：新闻先落地，AI 结论随后补上，不用一起等
 - **板块行情监测** — 实时板块涨跌概览（`/api/market`），支持下钻查看板块成分股
-- **智能选股** — 自然语言描述选股条件，AI 解析意图后基于 AkShare 数据筛选（`/api/screen`）
+- **盘后自选筛选** — 收盘后扫描全市场（约 5600 只 + 90 个板块），产出三类信号清单（`/api/watchlist`）：
+  1. 五日内出现过涨停的个股（标注 T-0 ~ T-4 与涨停日）
+  2. 近三日累计跌幅超过 10% 的个股
+  3. 连续两个交易日收涨的板块
 - **交易日历** — 内置 A 股交易日判断（`trading_calendar.py`）
 
 ## 技术栈
 
 | 层 | 技术 |
 |---|---|
-| 前端 | Next.js (App Router) + TypeScript + Tailwind CSS |
+| 前端 | Next.js (App Router) + TypeScript + Tailwind CSS（编辑部金融终端风格，见 `DESIGN.md`） |
 | 后端 | Python 3.10 + FastAPI |
 | AI | 豆包 doubao-seed-2.0-pro（可配置 reasoning 开关：结论更稳但耗时约翻倍） |
-| 数据 | AkShare（行情 / 选股）+ 财经新闻源 |
+| 数据 | AkShare + 东方财富 / 腾讯行情 / 新浪行情（行情、涨停池、日 K、板块序列）+ 财经新闻源 |
 
 ## 项目结构
 
@@ -31,16 +34,16 @@ A 股盘前决策工作台：盘前新闻聚合 + AI 综合分析 + 盘中板块
 │   ├── doubao_analyzer.py  # 豆包 AI 分析
 │   ├── trading_calendar.py # A 股交易日历
 │   ├── routers/            # API 路由
-│   │   ├── news.py         #   POST /api/news/fetch | /api/news/analyze
+│   │   ├── news.py         #   POST /api/news/fetch | /api/news/analyze · GET /api/news/cached
 │   │   ├── market.py       #   GET /api/market/overview | /sectors | /sectors/{code}/stocks · POST /api/market/refresh
-│   │   └── screen.py       #   POST /api/screen（自然语言选股）
-│   ├── services/           # 业务逻辑：market_service / screen_service
+│   │   └── watchlist.py    #   GET /api/watchlist | /api/watchlist/status（盘后筛选）
+│   ├── services/           # 业务逻辑：market_service / watchlist_service
 │   └── models/schemas.py   # Pydantic 数据模型
 ├── frontend/               # Next.js 前端
 │   └── src/
-│       ├── app/            # 页面路由：/（盘前面板）、/sectors（板块监测）、/screen（选股）
-│       ├── components/     # dashboard / screen / layout / ui 组件
-│       └── hooks/          # useMarketOverview / useNewsData / useSectorMonitor / useScreenData
+│       ├── app/            # 页面路由：/（盘前简报）、/watchlist（自选）、/sectors（板块监测）
+│       ├── components/     # dashboard / layout 组件
+│       └── hooks/          # useMarketOverview / useNewsData / useIndexData / useSectorMonitor / useWatchlist
 ├── launch.bat              # 一键启动前后端
 ├── DESIGN.md               # 视觉设计规范（配色令牌、设计语言）
 └── PRODUCT.md              # 产品定位文档
@@ -84,3 +87,12 @@ npm run dev   # http://localhost:3000
 
 - 本项目为个人学习与研究用途，不构成投资建议
 - `backend/.env` 含 API 密钥，已在 `.gitignore` 中排除，切勿提交
+
+---
+
+## 线上部署
+
+已上线：**https://stock.qmapi.xyz**（账号密码登录）
+
+架构与运维细节见 [DEPLOY.md](./DEPLOY.md)。要点：本机跑前后端，Cloudflare 隧道对外，
+开机自启 + 崩溃自愈守护。本地开发仍用 `launch.bat`，本机访问不受密码影响。
