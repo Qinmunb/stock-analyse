@@ -27,33 +27,88 @@
 专门给页面顶部的「服务在线」指示灯用 —— 原来它直接 `fetch("http://127.0.0.1:8000")`，
 那在域名下永远连不上（浏览器在用户机器上跑）。
 
-## 访问密码
+## 访问控制（账号体系）
 
-这个项目**没有用户体系**，但对外暴露的是「用我的豆包付费 Key 调 AI」+
-全市场扫描接口。域名一旦解析出去，谁拿到地址都能直接刷。所以加了一层密码。
+站点是**多用户账号制**，不再是一把共享密码。
 
-- 密码写在 `frontend/.env.local`（已在 `.gitignore` 中，不会进 git）
-- `frontend/src/proxy.ts` 做校验；`frontend/src/app/api/session` 负责发/清会话 cookie
-- cookie 是**签名**的（HMAC-SHA256），不是把用户名明文放进去 ——
-  否则别人手动塞一个 cookie 就能绕过密码。改密码后所有旧会话立即失效。
-- **未登录时是 307 跳转到站内 `/login` 页**，不是浏览器原生 Basic Auth 弹窗。
-  原生弹窗那个框由浏览器绘制，样式不可控（系统白底灰框），和站点的深色
-  金融终端风格完全打架，部分 App 内置浏览器还不弹 —— 用户看到的是
-  「网站坏了」而不是「需要登录」。
-- 登录后带签名 cookie；顶栏右侧有「退出」按钮（DELETE /api/session 清 cookie）。
-- 深链接会被记住：访问 `/watchlist` 未登录会跳到 `/login?next=/watchlist`，
-  登录后自动回到原页面。
+| 项 | 值 |
+|---|---|
+| 账号库 | `%LOCALAPPDATA%\StockMonitor\data\users.db`（项目目录外，不进 git） |
+| 密码哈希 | scrypt（N=16384, r=8, p=1），格式 `scrypt$N$r$p$salt$hash` |
+| 会话 | httpOnly cookie `stock_session`，服务端只存 `sha256(token)` |
+| 会话有效期 | 30 天 |
+| 开放注册 | `SITE_ALLOW_REGISTER=1` 开关控制 |
 
-> 这个 Next 版本（16.x）middleware 已改名 **proxy**，导出函数名必须是 `proxy`。
-> 项目根目录的 `AGENTS.md` 特意提醒过这个版本有破坏性变更。
+### 开关（都在 `frontend/.env.local`）
 
-### 换密码
+```bash
+SITE_ALLOW_REGISTER=1     # 1=开放注册，删掉或改 0=关闭（返回 403）
+SITE_INVITE_CODE=         # 可选：设了之后注册必须填对邀请码，做封闭注册
+```
 
-改 `frontend/.env.local` 里的 `SITE_PASSWORD`，然后重启前端：
+新注册用户一律 `role=user`。**第一个注册的人自动成为 `admin`**
+（`countUsers() === 0` 时判定），所以部署完要你自己去注册，抢注不到管理员。
+用测试脚本注册完记得把测试账号删掉，否则管理员位就落到脚本手里了。
+
+### 为什么账号存在项目目录外
+
+1. 项目在桌面中文路径下，`.gitignore` 规则容易漏 —— 账号表进 git 等于把口令
+   哈希一起提交了。放在 `%LOCALAPPDATA%` 根本不会被 git 看见；
+2. 换机器 / 重装项目时账号不丢。
+
+### 为什么不用中转站那套「加盐 sha256」
+
+sha256 太快了，现代显卡每秒几百亿次 —— 库一旦泄露（备份落到网盘、sqlite 文件
+被人拿走），纯 sha256 几分钟就能爆破弱密码。这里用 scrypt（内存硬函数），
+成本可调，是口令存储的正确默认。
+
+### 认证为什么不放后端 uvicorn
+
+认证发生在 `proxy` 和 Route Handler 里（Next 进程内）。如果账号表由 uvicorn 管，
+就等于让认证反过来依赖它在线 —— 后端一挂，全站人谁都登不进来。
+账号存储必须和认证逻辑在同一进程里。`proxy` 默认就是 Node runtime，
+`node:sqlite` 可直接用，零依赖。
+
+### 防批量注册
+
+`src/lib/register-limit.ts`：按 IP 的内存滑动窗口，**每 IP 每小时最多 5 个**。
+取 `CF-Connecting-IP`（Cloudflare 隧道会带真实客户端 IP），取不到才退到
+`x-forwarded-for` —— 否则所有请求看起来都来自同一个 IP，限流会误伤所有人。
+
+内存窗口对本场景足够，且重启即清空 —— 对「防批量注册」这个目标来说，
+重启清空反而是好事。
+
+实测（同一 IP 连续 8 次）：前 5 次 200，第 6 次起 429。
+
+### 顶栏
+
+登录后顶栏右侧显示当前用户名，管理员额外带 `ADMIN` 标记，旁边是「退出」按钮。
+
+### 应急通道
+
+`SITE_USER` / `SITE_PASSWORD` 保留为单密码模式，仅在**账号库完全为空**且这两个
+都非空时生效（正常情况留空即可）。留着的意义是：万一账号库坏了、你自己也登不
+进来，还有一条路进站。
+
+### 账号管理
+
+目前没有管理界面，用命令行：
 
 ```powershell
-Stop-Process -Id (Get-NetTCPConnection -State Listen -LocalPort 3000).OwningProcess -Force
-# 守护会在 30 秒内自动拉起
+node -e "const{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(process.env.LOCALAPPDATA+'\\StockMonitor\\data\\users.db');console.log(d.prepare('SELECT id,username,role,status FROM users').all())"
+```
+
+停用某账号（而不是删掉，保留其数据痕迹）：
+
+```sql
+UPDATE users SET status='disabled' WHERE username='xxx';
+```
+
+删号：
+
+```sql
+DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE username='xxx');
+DELETE FROM users WHERE username='xxx';
 ```
 
 ## 日常运维
@@ -106,4 +161,7 @@ Stop-Process -Id (Get-NetTCPConnection -State Listen -LocalPort 3000).OwningProc
 - [ ] 电脑接了电且**关闭了睡眠/休眠**（笔记本合盖会断服务）
 - [ ] 豆包 API 余额充足（每次 AI 研判都真扣钱）
 - [ ] 域名已在工信部备案（.xyz 需要），否则可能被运营商拦
-- [ ] 密码已改成不是你随口说的那个默认值
+- [ ] **你自己去注册第一个账号**（第一个注册的自动是管理员，别人抢不到）
+- [ ] 想做封闭注册的话，设 `SITE_INVITE_CODE` 并把 `SITE_ALLOW_REGISTER` 留着
+- [ ] 分享链接时用 `/login?mode=register`，比手打地址靠谱
+

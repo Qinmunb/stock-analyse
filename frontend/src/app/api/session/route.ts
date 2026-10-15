@@ -1,32 +1,17 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  createSession,
+  destroySession,
+  resolveSession,
+  SESSION_COOKIE,
+} from "@/lib/auth";
 
-// 登录 / 登出。
+// 登录 / 登出 / 查询当前用户。
 //
-// 会话是 httpOnly 签名 cookie（HMAC-SHA256 派生自密码），所以 JS 读不到它，
-// 也没法伪造。改密码则所有旧会话立即失效 —— 这是刻意的：改密码要能踢人下线。
-
-const USER = process.env.SITE_USER || "";
-const PASS = process.env.SITE_PASSWORD || "";
-const COOKIE = "site_auth";
-const MAX_AGE = 60 * 60 * 24 * 30; // 30 天
-
-function safeEqual(a: string, b: string): boolean {
-  const ba = Buffer.from(a);
-  const bb = Buffer.from(b);
-  if (ba.length !== bb.length) return false;
-  return timingSafeEqual(ba, bb);
-}
-
-function sign(user: string): string {
-  return createHmac("sha256", PASS).update(`stock-monitor:${user}`).digest("hex");
-}
+// 会话是 httpOnly token cookie，服务端只存 sha256(token)，库被读走也无法直接
+// 冒用 cookie。过期会话在登录时顺手清理，避免表无限膨胀。
 
 export async function POST(request: NextRequest) {
-  if (!USER || !PASS) {
-    return NextResponse.json({ error: "站点未配置访问密码" }, { status: 503 });
-  }
-
   let body: { user?: string; password?: string; next?: string };
   try {
     body = await request.json();
@@ -34,38 +19,84 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "请求格式错误" }, { status: 400 });
   }
 
-  const u = String(body.user || "");
-  const p = String(body.password || "");
+  const username = String(body.user || "").trim();
+  const password = String(body.password || "");
 
-  // 两个都要比完，不能用 || 短路。
-  const okUser = safeEqual(u, USER);
-  const okPass = safeEqual(p, PASS);
+  // 惰性引入避免 module 顶层初始化数据库
+  const { getUserByUsername, verifyPassword, countUsers } = await import("@/lib/auth");
 
-  if (!okUser || !okPass) {
-    // 不区分「用户名错」和「密码错」，避免被人拿来试探有哪些账号
-    return NextResponse.json({ error: "账号或密码不正确" }, { status: 401 });
+  // 一个账号都没有时：把首次登录当作「设置管理员密码」。
+  // 否则你注册前就登不进来，站点成了死锁。
+  if (countUsers() === 0) {
+    if (username.length < 3) {
+      return NextResponse.json({ error: "管理员账号至少 3 个字符" }, { status: 400 });
+    }
+    if (password.length < 8) {
+      return NextResponse.json({ error: "管理员密码至少 8 位" }, { status: 400 });
+    }
+    const { createUser } = await import("@/lib/auth");
+    createUser(username, password, "admin");
+    const token = createSession(
+      getUserByUsername(username)!.id
+    );
+    return withCookie(token, body.next);
   }
 
+  const u = getUserByUsername(username);
+  // 用户不存在也要走一次校验，避免通过响应时间区分「账号不存在」和「密码错」
+  const { verifyPassword: verify } = await import("@/lib/auth");
+  const okPass = u ? verify(password, u.password_hash) : verify(password, "scrypt$16384$8$1$00$00");
+
+  if (!u || !okPass) {
+    return NextResponse.json({ error: "账号或密码不正确" }, { status: 401 });
+  }
+  if (u.status !== "active") {
+    return NextResponse.json({ error: "该账号已被停用，请联系管理员" }, { status: 403 });
+  }
+
+  const token = createSession(u.id);
+  // 记录登录时间
+  const { db } = await import("@/lib/users-db");
+  db()
+    .prepare("UPDATE users SET last_login_at = ? WHERE id = ?")
+    .run(Math.floor(Date.now() / 1000), u.id);
+
+  return withCookie(token, body.next);
+}
+
+function withCookie(token: string, next?: string) {
   // next 只接受站内相对路径，否则会被拿来当开放重定向 ——
-  // 攻击者可以构造 /api/session 把你甩到钓鱼站。
+  // 攻击者可以构造请求把你甩到钓鱼站。
   let dest = "/";
-  const raw = String(body.next || "");
+  const raw = String(next || "");
   if (raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\")) dest = raw;
 
   const res = NextResponse.json({ ok: true, redirect: dest });
-  res.cookies.set(COOKIE, sign(USER), {
+  res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: request.nextUrl.protocol === "https:",
-    maxAge: MAX_AGE,
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 60 * 60 * 24 * 30,
     path: "/",
   });
   return res;
 }
 
-// 登出：清 cookie 后回登录页。
-export async function DELETE() {
+// 当前登录用户
+export async function GET(request: NextRequest) {
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const u = token ? resolveSession(token) : null;
+  if (!u) return NextResponse.json({ ok: false }, { status: 401 });
+  return NextResponse.json({
+    ok: true,
+    user: { id: u.id, username: u.username, role: u.role },
+  });
+}
+
+export async function DELETE(request: NextRequest) {
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  if (token) destroySession(token);
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
+  res.cookies.set(SESSION_COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
   return res;
 }

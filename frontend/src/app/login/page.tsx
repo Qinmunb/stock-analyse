@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-// 站内登录页。
+// 登录 / 注册页（同一个页面两个模式）。
 //
 // 之前用的是浏览器原生 Basic Auth 弹窗 —— 那个框是浏览器画的，样式完全
 // 不可控（系统白底灰框），和站点的深色金融终端风格完全打架。现在换成
@@ -11,26 +11,27 @@ import { useRouter } from "next/navigation";
 //
 // 目标路径从 window.location 读，不用 useSearchParams：那个 hook 会让整棵
 // 子树退化成纯客户端渲染（SSR 只能吐 fallback），首屏会白一下再闪出内容。
-// 这里只需要一个查询参数，location.search 完全够用。
 
-/**
- * 只接受站内相对路径，避免开放重定向：
- * 攻击者可以构造 ?next=//evil.com 把登录后的人甩到钓鱼站。
- */
+/** 只接受站内相对路径，避免开放重定向。 */
 function safeNext(raw: string | null): string {
   if (!raw) return "/";
   if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return "/";
   return raw;
 }
 
-export default function LoginPage() {
+type Mode = "login" | "register";
+
+export default function AuthPage() {
   const router = useRouter();
   const [next, setNext] = useState("/");
+  const [mode, setMode] = useState<Mode>("login");
 
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempts, setAttempts] = useState(0);
 
@@ -38,17 +39,59 @@ export default function LoginPage() {
   const passRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    setNext(safeNext(new URLSearchParams(window.location.search).get("next")));
+    const p = new URLSearchParams(window.location.search);
+    setNext(safeNext(p.get("next")));
+    // ?mode=register 直接进注册（管理员分享注册链接时可用）
+    if (p.get("mode") === "register") setMode("register");
     userRef.current?.focus();
   }, []);
+
+  function switchMode(m: Mode) {
+    setMode(m);
+    setError("");
+    setNotice("");
+    setPassword("");
+    setConfirm("");
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
     setError("");
+    setNotice("");
     setBusy(true);
 
     try {
+      if (mode === "register") {
+        const res = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user, password, confirm }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data.error || `HTTP ${res.status}`);
+          setAttempts((n) => n + 1);
+          return;
+        }
+        // 注册成功直接登录，省得再输一遍
+        setNotice("注册成功，正在为你登录…");
+        const li = await fetch("/api/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user, password, next }),
+        });
+        if (li.ok) {
+          router.replace(next);
+          router.refresh();
+          return;
+        }
+        setMode("login");
+        setNotice("注册成功，请用新账号登录");
+        setPassword("");
+        return;
+      }
+
       const res = await fetch("/api/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -56,7 +99,6 @@ export default function LoginPage() {
       });
 
       if (res.ok) {
-        // 服务端还会再校验一次 next，这里跳转的只是体验
         router.replace(next);
         router.refresh();
         return;
@@ -78,7 +120,6 @@ export default function LoginPage() {
 
   return (
     <div className="auth">
-      {/* 左侧品牌区：编辑部封面式排版 */}
       <aside className="auth-brand">
         <div className="auth-brand-inner">
           <div className="auth-logo">
@@ -119,13 +160,39 @@ export default function LoginPage() {
         </div>
       </aside>
 
-      {/* 右侧表单区 */}
       <main className="auth-panel">
         <form className="auth-form" onSubmit={submit} noValidate>
           <div className="auth-form-head">
-            <span className="auth-eyebrow">MEMBER ACCESS</span>
-            <h2>登录</h2>
-            <p>请使用管理员分配的账号进入工作台。</p>
+            <span className="auth-eyebrow">
+              {mode === "login" ? "MEMBER ACCESS" : "CREATE ACCOUNT"}
+            </span>
+            <h2>{mode === "login" ? "登录" : "注册"}</h2>
+            <p>
+              {mode === "login"
+                ? "请使用账号进入工作台。"
+                : "创建一个账号，开始使用盘前工作台。"}
+            </p>
+          </div>
+
+          <div className="auth-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "login"}
+              className={mode === "login" ? "on" : ""}
+              onClick={() => switchMode("login")}
+            >
+              登录
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "register"}
+              className={mode === "register" ? "on" : ""}
+              onClick={() => switchMode("register")}
+            >
+              注册
+            </button>
           </div>
 
           <div className="auth-field">
@@ -139,7 +206,7 @@ export default function LoginPage() {
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              placeholder="请输入账号"
+              placeholder="3~24 位字母数字"
               disabled={busy}
               required
             />
@@ -154,8 +221,8 @@ export default function LoginPage() {
                 type={show ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                placeholder="请输入密码"
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                placeholder={mode === "login" ? "请输入密码" : "至少 8 位"}
                 disabled={busy}
                 required
               />
@@ -171,24 +238,65 @@ export default function LoginPage() {
             </div>
           </div>
 
+          {mode === "register" && (
+            <div className="auth-field">
+              <label htmlFor="auth-confirm">确认密码</label>
+              <input
+                id="auth-confirm"
+                type={show ? "text" : "password"}
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                autoComplete="new-password"
+                placeholder="再输入一次"
+                disabled={busy}
+                required
+              />
+            </div>
+          )}
+
           {error && (
             <div className="auth-error" role="alert">
               <span className="auth-error-mark">!</span>
               <span>
                 {error}
-                {attempts >= 3 && (
-                  <em>连续多次失败，请确认账号密码或联系管理员。</em>
+                {attempts >= 3 && mode === "login" && (
+                  <em>连续多次失败，请确认账号密码。</em>
                 )}
               </span>
             </div>
           )}
 
+          {notice && (
+            <div className="auth-notice" role="status">
+              <span className="auth-notice-mark">✓</span>
+              <span>{notice}</span>
+            </div>
+          )}
+
           <button type="submit" className="auth-submit" disabled={busy}>
-            {busy ? "验证中…" : "进 入 工 作 台"}
+            {busy
+              ? "处理中…"
+              : mode === "login"
+                ? "进 入 工 作 台"
+                : "创 建 账 号"}
           </button>
 
           <p className="auth-help">
-            账号由管理员开通 · 忘记密码请联系管理员重置
+            {mode === "login" ? (
+              <>
+                还没有账号？
+                <button type="button" className="auth-link" onClick={() => switchMode("register")}>
+                  立即注册
+                </button>
+              </>
+            ) : (
+              <>
+                已有账号？
+                <button type="button" className="auth-link" onClick={() => switchMode("login")}>
+                  返回登录
+                </button>
+              </>
+            )}
           </p>
         </form>
       </main>

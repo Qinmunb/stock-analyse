@@ -16,6 +16,18 @@ export default function TopNav() {
   const [now, setNow] = useState<string>("--:--:--");
   const [live, setLive] = useState(false);
 
+  const [me, setMe] = useState<{ username: string; role: string } | null>(null);
+
+  useEffect(() => {
+    // 顶栏显示当前登录者。/api/session 在未登录时返回 401，这里静默吞掉。
+    fetch("/api/session")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.user) setMe(d.user);
+      })
+      .catch(() => {});
+  }, []);
+
   async function signOut() {
     try {
       await fetch("/api/session", { method: "DELETE" });
@@ -72,6 +84,12 @@ export default function TopNav() {
           <Link href="/sectors" className="nav-cta">
             盘中监测
           </Link>
+          {me && (
+            <span className="nav-user" title={`${me.username}${me.role === "admin" ? " · 管理员" : ""}`}>
+              {me.username}
+              {me.role === "admin" && <i>ADMIN</i>}
+            </span>
+          )}
           <button type="button" className="nav-out" onClick={signOut} title="退出登录">
             退出
           </button>

@@ -1,0 +1,61 @@
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+
+// 多用户存储（Node runtime，走 node:sqlite，零依赖）。
+//
+// 为什么单独一个库而不是塞进 Python 后端：
+//   认证发生在 proxy 和 API Route 里（Next 进程内），而后端 uvicorn 才是真正
+//   跑数据的地方。让 uvicorn 管账号表，就等于让认证反过来依赖它在线 ——
+//   后端一挂，全站人谁都登不进来。认证存储必须和认证逻辑在同一进程里。
+//
+// 为什么放在项目目录外（%LOCALAPPDATA%\StockMonitor\data）：
+//   1. 项目在桌面中文路径下，.gitignore 规则容易漏，账号表进 git 就把
+//      口令哈希一起提交了 —— 放在项目外根本不会被 git 看见；
+//   2. 换机器/重装项目时账号不丢。
+
+const DATA_DIR =
+  process.env.STOCK_USERS_DIR || path.join(process.env.LOCALAPPDATA || ".", "StockMonitor", "data");
+const DB_FILE = path.join(DATA_DIR, "users.db");
+
+export type Role = "admin" | "user";
+export type Status = "active" | "disabled";
+
+export interface UserRow {
+  id: string;
+  username: string;
+  password_hash: string;
+  role: Role;
+  status: Status;
+  created_at: number;
+  last_login_at: number | null;
+}
+
+let _db: DatabaseSync | null = null;
+
+export function db(): DatabaseSync {
+  if (_db) return _db;
+  mkdirSync(DATA_DIR, { recursive: true });
+  const d = new DatabaseSync(DB_FILE);
+  d.exec("PRAGMA journal_mode = WAL");
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id           TEXT PRIMARY KEY,
+      username     TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role         TEXT NOT NULL DEFAULT 'user',
+      status       TEXT NOT NULL DEFAULT 'active',
+      created_at   INTEGER NOT NULL,
+      last_login_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token      TEXT PRIMARY KEY,
+      user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
+  `);
+  _db = d;
+  return _db;
+}
