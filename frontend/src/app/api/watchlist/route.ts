@@ -9,9 +9,19 @@ function emptyResult(error: string) {
     generated_at: "",
     from_cache: false,
     scan: null,
-    limit_up_recent: { label: "五日内涨停", hint: "近 5 个交易日出现过涨停", count: 0, items: [] },
-    sharp_drop: { label: "三日内跌超 10%", hint: "近 3 个交易日累计跌幅超过 10%", count: 0, items: [] },
-    board_streak: { label: "连续两天收涨板块", hint: "板块指数连续两个交易日收涨", count: 0, items: [] },
+    picks: {
+      label: "同时满足三条件",
+      hint: "五日内涨停 · 三日内回调不超过 10% · 所属板块不破 10 日线",
+      count: 0,
+      items: [],
+    },
+    board_ref: {
+      label: "板块参考",
+      hint: "近期不破 10 日线的行业板块，按离 10 日线的距离排序",
+      count: 0,
+      items: [],
+    },
+    funnel: null,
     sources: [],
     error,
   };

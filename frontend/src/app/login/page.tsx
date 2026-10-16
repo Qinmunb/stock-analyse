@@ -21,6 +21,28 @@ function safeNext(raw: string | null): string {
 
 type Mode = "login" | "register";
 
+/**
+ * 登录失败时把「环境事实」拼成一行给人看。
+ *
+ * 为什么要单独做这个：手机上打不开网页时，你看不到对方的控制台，
+ * 用户也不会描述到底是「转圈」「白屏」还是「提示密码错」。以前这里
+ * 只有一句笼统的错误，排查只能靠猜。把能拿到的信息（UA、屏幕、时区、
+ * 是不是 HTTPS）一次性摊开，用户截图发过来就能定位。
+ */
+async function diagnose(res: Response): Promise<string> {
+  const bits: string[] = [];
+  bits.push(`HTTP ${res.status}`);
+  try {
+    bits.push(`ua=${navigator.userAgent.slice(0, 60)}`);
+    bits.push(`screen=${screen.width}x${screen.height}`);
+    bits.push(`tz=${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
+    bits.push(`secure=${window.isSecureContext}`);
+  } catch {
+    /* 某些 App 内置浏览器会在这几个 API 上抛异常，忽略即可 */
+  }
+  return bits.join(" | ");
+}
+
 export default function AuthPage() {
   const router = useRouter();
   const [next, setNext] = useState("/");
@@ -34,6 +56,7 @@ export default function AuthPage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempts, setAttempts] = useState(0);
+  const [debug, setDebug] = useState("");
 
   const userRef = useRef<HTMLInputElement>(null);
   const passRef = useRef<HTMLInputElement>(null);
@@ -50,6 +73,7 @@ export default function AuthPage() {
     setMode(m);
     setError("");
     setNotice("");
+    setDebug("");
     setPassword("");
     setConfirm("");
   }
@@ -71,6 +95,7 @@ export default function AuthPage() {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           setError(data.error || `HTTP ${res.status}`);
+          setDebug(await diagnose(res));
           setAttempts((n) => n + 1);
           return;
         }
@@ -106,12 +131,16 @@ export default function AuthPage() {
 
       const data = await res.json().catch(() => ({}));
       setError(data.error || `HTTP ${res.status}`);
+      setDebug(await diagnose(res));
       // 只清密码，账号留着 —— 让人能改错的那一个
       setPassword("");
       setAttempts((n) => n + 1);
       passRef.current?.focus();
-    } catch {
-      setError("网络异常，请稍后重试");
+    } catch (e) {
+      // 这里以前只写「网络异常」，手机上白屏 / WiFi 切换 / 证书问题全被
+      // 归成这一句，用户和你都无从判断到底哪一步断了。
+      setError("网络请求失败，请检查手机网络或换个网络再试");
+      setDebug(`exception: ${e instanceof Error ? e.message : String(e)}`);
       setAttempts((n) => n + 1);
     } finally {
       setBusy(false);
@@ -280,6 +309,13 @@ export default function AuthPage() {
                 ? "进 入 工 作 台"
                 : "创 建 账 号"}
           </button>
+
+          {debug && (
+            <p className="auth-debug">
+              <span>诊断</span>
+              <code>{debug}</code>
+            </p>
+          )}
 
           <p className="auth-help">
             {mode === "login" ? (

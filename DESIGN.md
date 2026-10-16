@@ -74,7 +74,22 @@ components:
 
 ## Layout
 
-顶部是 40px 滚动行情条加 82px 吸顶导航（毛玻璃 `blur(18px)`，暖象牙色文字）。主内容宽度上限 1440px，刊头全出血到 `-44px`（窄屏同步收窄，否则会出现横向溢出）。章节用 12 列 bento 网格组织，`gap:1px` 让单元格背景自然形成发丝线；跨列类 `.b-3` ~ `.b-12`。进入视口时元素按 `cubic-bezier(.16,1,.3,1)` 依次上浮。移动端逐级降为 6 列 / 单列。
+顶部是 40px 滚动行情条加 82px 吸顶导航（毛玻璃 `blur(18px)`，暖象牙色文字）。主内容宽度上限 1440px，刊头全出血到 `-44px`（窄屏同步收窄，否则会出现横向溢出）。章节用 12 列 bento 网格组织，`gap:1px` 让单元格背景自然形成发丝线；跨列类 `.b-3` ~ `.b-12`。进入视口时元素按 `cubic-bezier(.16,1,.3,1)` 依次上浮。
+
+### 响应式
+
+三个断点，都只做「重排」不做「隐藏信息」：
+
+| 断点 | 主要动作 |
+| --- | --- |
+| ≤1000px | bento 降到 6 列；刊头负外边距由 `-44px` 收到 `-24px` |
+| ≤700px | 表格转卡片；bento 单列；`.masthead` 负边距同步收到 `-16px` |
+| ≤560px | tape 34px 且 `.nav { top: 34px }` 成对调整；导航变横向可滑；版心 16px |
+
+- **表格转卡片**：`.table-scroll` 包着的表在 ≤700px 变成一行一卡。前提是 `<td>` 上有 `data-label`，CSS 用 `::before { content: attr(data-label) }` 把表头搬到值前面（`table:has(td[data-label])` 命中才转，没标的表退回横向滚动）。**新增表格时必须补 `data-label`，否则该表在手机上会横向溢出。**
+- **`.table-scroll` 必须有规则**：JSX 里到处用它包表，但早期 globals.css 里没有任何对应规则，表格会把 `<body>` 撑到几千像素宽。现在它是 `overflow-x: auto`，`table` 是 `min-width: max-content`；`body` 上还有 `overflow-x: clip` 兜底。
+- **不要锁缩放**：`viewport` 保持 Next.js 默认的 `width=device-width, initial-scale=1`，不加 `maximum-scale` / `user-scalable=no`——那会顶回「字体太小」的原始诉求。
+- 触控热区 ≥44px；`.funnel-steps` 在 ≤560px 由四列转单列 `grid-template-areas`。
 
 ## Components
 
@@ -87,8 +102,10 @@ Masthead 承载指数速览，其后依次是快报（原始证据）、AI 研�
 - Do 用等宽字体承载一切测量数据，保持数字列对齐。
 - Do 保留噪声颗粒层（`body::after`）与入场动画的克制感。
 - Do 在写字族前先确认本机装了什么字体，回退链留足同类候选。
+- Do 给每个可转卡片的 `<td>` 写 `data-label`，并在 390px 实机宽度验一遍 `scrollWidth === innerWidth`。
 - Don't 引入圆角卡片、阴影、玻璃态或霓虹渐变。
 - Don't 把 AI 情绪写成确定性投资建议。
 - Don't 使用颜色作为唯一的涨跌或风险信息。
 - Don't 让动画阻碍阅读，尊重 `prefers-reduced-motion`。
 - Don't 用低于 4.5:1 对比度的灰去做标签文字（深色底上尤其容易糊）。
+- Don't 给 `<small>` 留空 CSS：它会落回浏览器默认的 `0.8em`，在 16px 正文里就是 12.8px，跌破字体地板。

@@ -2,32 +2,50 @@
 """
 盘后自选筛选服务 (watchlist_service)
 
-收盘后一次性扫描全市场，产出三张「盘后复盘」清单：
+收盘后扫描全市场，产出一张「三条件同时满足」的自选清单：
 
-  1. 五日内涨停     近 5 个交易日出现过涨停的个股（含连板数、几日之前）
-  2. 三日内跌超 10% 收盘价相对 3 个交易日前跌幅 ≤ -10% 的个股
-  3. 连续两天收涨板块 行业板块指数最近两个交易日都收涨
+  条件 A  五日内涨停        近 5 个交易日出现过涨停（东财涨停池判定）
+  条件 B  三日内回调 ≤ 10%  最近 3 个交易日累计涨跌幅 ≥ -10%（强势整理，不是破位）
+  条件 C  板块不破 10 日线   所属行业板块指数最近 3 个交易日收盘都在自身 10 日线上方
+
+  三者取交集，同时满足才进入 picks。为了让「为什么只剩这些」可解释，
+  扫描过程同时返回 funnel（各步剩下多少只），前端用一条收敛漏斗呈现。
+
+另附一张参考清单 board_ref：满足条件 C 的行业板块本身（含连涨天数、离 10 日线
+的距离）。它不是推荐，只是让人看清资金集中在哪些板块。
 
 数据源（均为本机实测可用，避开已知被远端重置的域名）：
 
   全市场快照  新浪 Market_Center.getHQNodeData    56 页并行 ≈ 1.7s
   涨停池      东方财富 push2ex getTopicZTPool     5 个交易日并行 ≈ 1s
-  个股日 K    新浪 CN_MarketData.getKLineData     全市场 5573 只 ≈ 39s
-  板块指数    同花顺 行业板块指数（akshare）        90 个板块 ≈ 7~12s
+  个股日 K    新浪 CN_MarketData.getKLineData     仅涨停候选 ≈ 190 只 ≈ 9s
+  板块指数    同花顺 行业板块指数（akshare）        90 个板块 ≈ 7~12s（含 MA10）
+  板块成分    同花顺行业详情页（HTML）             90 个板块并行 ≈ 3s
   板块快照    同花顺 行业板块一览（akshare）        90 行 ≈ 0.3s（领涨股/成交额）
+
+  日 K 之所以只扫涨停候选而不是全市场：三个条件串成 AND 之后，条件 B 只对
+  条件 A 的产物取值，全市场 5575 只既慢（≈39s）又会在 120s 整体超时下丢掉
+  尾部结果——实测只剩 4112/5575，直接漏判 17 只入选股。
 
 重要实测结论（决定实现方式）：
   * push2his.eastmoney.com / push2.eastmoney.com 在本机被逐连接重置，
     因此日 K 走新浪、板块走同花顺；只有 push2ex.eastmoney.com 可用。
   * 涨停必须用「涨停池」判定，不能靠日 K 涨幅反推（20cm / ST 5cm 阈值不同，
     且日 K 不含封板信息）。
+  * 个股 → 行业板块 的映射有两条路，实测取并集覆盖率 98.4%：
+      ① 同花顺行业成分股页 http://q.10jqka.com.cn/thshy/detail/code/<code>/
+         （HTML 解析，90 个板块 4679 只，约 3s）
+      ② 涨停池自带的 hybk 字段（东财行业名，需归一化：去掉 Ⅱ/Ⅲ 后缀、
+         对「互联网电」这类被截断到 4 字的名称做前缀唯一匹配）
+    东财 f100 / 板块成分接口全域不可用，不能作为主路径。
   * 同花顺板块接口内部未设置 requests 超时，个别请求可能长期挂住，
     因此板块扫描走「守护线程 + 整体超时」，超时即降级为空列表，
     不会拖住进程退出或阻塞整次扫描。
 
 设计约束：
   * 任一数据源失败只影响自身清单，其余照常返回；
-  * 返回值固定包含三组清单对象（items 可为空数组，不会为 null）；
+  * 返回值固定包含 picks / board_ref 两个对象（items 可为空数组，不会为 null）；
+  * 板块条件取不到数据的个股「不入选」而不是「放行」——这是 AND 语义；
   * 结果按「最新交易日」缓存：进程内 TTL + 磁盘 JSON（跨重启复用）；
   * 同一时刻只允许一次全量扫描，并发调用者等待并复用同一次结果。
 
@@ -40,6 +58,7 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import sys
 import threading
 import time
@@ -107,15 +126,29 @@ BOARD_WORKERS = 6            # 与日 K 扫描并行，故意小于实测的 10�
 
 TIMEOUT = 12.0
 KLINE_DATALEN = 6            # 只需要 6 根日 K：当日 + 前 5 日
-KLINE_TIMEOUT = 120.0        # 全市场日 K 扫描整体上限
+KLINE_TIMEOUT = 120.0        # 候选股日 K 扫描整体上限（实测 192 只 ≈ 9s）
 POOL_TIMEOUT = 30.0
 BOARD_TIMEOUT = 120.0        # 同花顺接口无内部超时，整体兜底
 BOARD_LOOKBACK_DAYS = 45     # 取板块指数的回看自然日数（覆盖长假）
 
 LIMIT_UP_LOOKBACK = 5        # 涨停回看交易日数
-DROP_LOOKBACK = 3            # 跌幅回看交易日数（相对 3 个交易日前收盘）
-DROP_THRESHOLD = -10.0       # 跌幅阈值（%）
-STREAK_DAYS = 2              # 板块连续收涨天数
+DROP_LOOKBACK = 3            # 涨跌幅回看交易日数（相对 3 个交易日前收盘）
+DROP_LIMIT = -10.0           # 回调下限（%）：近 3 日累计跌幅不得超过 10%，即 change_3d >= -10
+STREAK_DAYS = 2              # 板块连续收涨天数（board_ref 展示用）
+
+# 条件 C：板块不跌破 10 日线
+BOARD_MA_DAYS = 10           # 均线周期
+BOARD_HOLD_DAYS = 3          # 需要在最近 N 个交易日「都」收在均线上方才算不破
+BOARD_CONS_WORKERS = 12      # 同花顺成分股页并行度（实测 90 个板块 ≈ 3s）
+BOARD_CONS_TIMEOUT = 90.0    # 成分股抓取整体上限
+BOARD_CONS_DETAIL = "http://q.10jqka.com.cn/thshy/detail/code/{code}/page/{page}/"
+BOARD_CONS_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    ),
+    "Referer": "http://q.10jqka.com.cn/",
+}
 
 # 概念板块默认关闭：375 个概念板块 + 分页抓取约 15~20s，属于可选增强
 INCLUDE_CONCEPTS = False
@@ -480,6 +513,8 @@ def _fetch_limit_up_pool(trade_date: str) -> list[dict[str, Any]]:
                 "price": _num(_to_float(item.get("p")) / POOL_PRICE_UNIT)
                 if _opt_float(item.get("p")) is not None
                 else None,
+                # 东财行业名（可能带 Ⅱ 后缀或被截断到 4 字），用于补齐板块映射
+                "hybk": str(item.get("hybk") or "").strip(),
             }
         )
     return rows
@@ -541,7 +576,12 @@ def _fetch_kline_stats(symbol: str) -> dict[str, Any] | None:
 
 
 def _fetch_klines(universe: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """全市场日 K 扫描，返回 {code: {change_3d, change_5d, close}}。"""
+    """日 K 扫描，返回 {code: {change_3d, change_5d, close}}。
+
+    只对传入的 universe 取数，因此要把真正需要日 K 的股票传进来——
+    当前只有「五日内涨停」的候选会用到 change_3d（条件 B），
+    全市场 5575 只扫一遍既慢又会在 120s 超时下丢结果。
+    """
     symbols = [row["symbol"] for row in universe.values() if row.get("symbol")]
     stats = _parallel_map(symbols, _fetch_kline_stats, KLINE_WORKERS, KLINE_TIMEOUT)
     code_by_symbol = {
@@ -629,8 +669,29 @@ def _fetch_board_summary(concept: bool = False) -> dict[str, dict[str, Any]]:
         return {}
 
 
+def _ma_series(closes: list[float], window: int) -> list[float | None]:
+    """滚动均线序列；不足 window 根的位置为 None。"""
+    out: list[float | None] = []
+    running = 0.0
+    for index, value in enumerate(closes):
+        running += value
+        if index >= window:
+            running -= closes[index - window]
+        out.append(running / window if index >= window - 1 else None)
+    return out
+
+
 def _fetch_board_history(item: tuple[str, str], start_date: str, end_date: str) -> dict[str, Any] | None:
-    """单个板块的区间日线，返回 {name, change_1d, change_2d, streak}。"""
+    """
+    单个板块的区间日线，返回涨跌、连涨天数与「10 日线站位」。
+
+    条件 C 的判定口径（与个股口径一致，都是收盘价对均线）：
+      对最近 BOARD_HOLD_DAYS 个交易日逐日计算 MA10（含当日在内往前 10 根），
+      要求每一天的收盘价都 ≥ 当天的 MA10，才算「近期不跌破 10 日线」。
+
+      用「逐日滚动」而不是「拿最新价跟一条固定的 MA10 比」是有意的：
+      后者在下跌趋势里会因为均线自身下移而虚假通过，看不出中途破位。
+    """
     name, code = item
     try:
         import akshare as ak
@@ -659,12 +720,39 @@ def _fetch_board_history(item: tuple[str, str], start_date: str, end_date: str) 
                 up_streak += 1
             else:
                 break
+
+        # ---- 10 日线站位 ----
+        need = BOARD_MA_DAYS + BOARD_HOLD_DAYS - 1
+        ma10: float | None = None
+        gap_pct: float | None = None
+        hold_days = 0
+        above: bool | None = None
+        if len(closes) >= need:
+            mas = _ma_series(closes, BOARD_MA_DAYS)
+            for index in range(len(closes) - 1, BOARD_MA_DAYS - 2, -1):
+                line = mas[index]
+                if line is None or line <= 0:
+                    break
+                if closes[index] >= line:
+                    hold_days += 1
+                else:
+                    break
+            last_line = mas[-1]
+            if last_line and last_line > 0:
+                ma10 = _round2(last_line)
+                gap_pct = _round2((closes[-1] / last_line - 1.0) * 100.0)
+            above = hold_days >= BOARD_HOLD_DAYS
         return {
             "name": name,
             "code": code,
             "change_1d": _round2(changes[-1]),
             "change_2d": _round2(changes[-2]) if len(changes) >= 2 else None,
             "streak": up_streak,
+            "close": _round2(closes[-1]),
+            "ma10": ma10,
+            "gap_pct": gap_pct,
+            "hold_days": hold_days,
+            "above_ma10": above,
         }
     except Exception:  # noqa: BLE001 - 单个板块失败不影响其他板块
         return None
@@ -691,14 +779,14 @@ def _fetch_streak_boards(trade_date: str, concept: bool = False) -> dict[str, An
         BOARD_TIMEOUT,
     )
     summary = _fetch_board_summary(concept=concept)
+    for index, history in enumerate(histories):
+        if history:
+            history["leader_name"] = (summary.get(history["name"]) or {}).get("leader_name") or ""
+            history["turnover"] = (summary.get(history["name"]) or {}).get("turnover")
 
+    above = [h for h in histories if h and h.get("above_ma10")]
     streaks: list[dict[str, Any]] = []
-    for history in histories:
-        if not history:
-            continue
-        if history["streak"] < STREAK_DAYS:
-            continue
-        extra = summary.get(history["name"], {})
+    for history in above:
         change_1d = history["change_1d"]
         change_2d = history["change_2d"]
         change_sum = (
@@ -715,9 +803,13 @@ def _fetch_streak_boards(trade_date: str, concept: bool = False) -> dict[str, An
                 "change_pct": change_sum,
                 "change_1d": change_1d,
                 "change_2d": change_2d,
-                "streak": STREAK_DAYS,
-                "leader_name": extra.get("leader_name") or "",
-                "turnover": extra.get("turnover"),
+                "streak": history.get("streak") or 0,
+                "close": history.get("close"),
+                "ma10": history.get("ma10"),
+                "gap_pct": history.get("gap_pct"),
+                "hold_days": history.get("hold_days") or 0,
+                "leader_name": history.get("leader_name") or "",
+                "turnover": history.get("turnover"),
                 # 兼容旧契约字段名
                 "change_last": change_1d,
                 "change_prev": change_2d,
@@ -725,12 +817,136 @@ def _fetch_streak_boards(trade_date: str, concept: bool = False) -> dict[str, An
             }
         )
 
-    streaks.sort(key=lambda row: (row["change_sum"] is None, -(row["change_sum"] or 0.0), row["code"]))
+    # 站位最强的排前面：先看离 10 日线的距离，再看两日累计涨幅
+    streaks.sort(
+        key=lambda row: (
+            row["gap_pct"] is None,
+            -(row["gap_pct"] or 0.0),
+            -(row["change_sum"] or 0.0),
+            row["code"],
+        )
+    )
     return {
         "boards": streaks,
         "scanned": sum(1 for history in histories if history),
         "ok": bool(histories and any(histories)),
+        # 板块名 -> 板块指数及其 10 日线站位，供个股条件 C 判定使用。
+        # 只要算出了 above_ma10（True 或 False）就入索引：站在均线下方的板块
+        # 必须也在索引里，否则「板块破位」和「板块数据缺失」会被混为一谈。
+        "index": {
+            h["name"]: h
+            for h in histories
+            if h and h.get("above_ma10") is not None
+        },
+        # 原始的 (板块名, 板块代码) 列表，供成分股抓取复用，避免二次请求
+        "all": boards,
     }
+
+
+# ============================================================
+# 数据源 5：个股 -> 行业板块 映射
+# ============================================================
+
+
+def _normalize_board_name(raw: str, known: dict[str, str]) -> str | None:
+    """
+    把东财涨停池里的 hybk 行业名归一化到同花顺的 90 个行业板块名。
+
+    需要处理三种脏数据（实测自 2026-10 的涨停池）：
+      1. 完全同名                       -> 直接命中（半导体 / 证券 / 元件）
+      2. 带 Ⅱ / Ⅲ 后缀                 -> 去掉后缀（白酒Ⅱ -> 白酒、证券Ⅱ -> 证券）
+      3. 被截断到 4 字                  -> 前缀唯一匹配（互联网电 -> 互联网电商、
+                                          房地产开 -> 房地产、汽车零部 -> 汽车零部件）
+    匹配不唯一的一律放弃，宁可让这只股票不入选，也不赌一个错误的板块。
+    """
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if text in known:
+        return text
+    for suffix in ("Ⅱ", "Ⅲ", "II", "III"):
+        if text.endswith(suffix):
+            stripped = text[: -len(suffix)].strip()
+            if stripped in known:
+                return stripped
+            text_used = stripped
+            break
+    else:
+        text_used = text
+
+    # 前缀唯一匹配：逐步放宽到 3 字，任一步命中唯一候选即返回
+    for width in (len(text_used), 4, 3):
+        prefix = text_used[:width]
+        if len(prefix) < 2:
+            continue
+        hits = [name for name in known if name.startswith(prefix)]
+        if len(hits) == 1:
+            return hits[0]
+    return None
+
+
+def _scrape_board_members(item: tuple[str, str]) -> tuple[str, list[str]]:
+    """抓单个同花顺行业板块的成分股代码（HTML 分页解析）。"""
+    name, code = item
+    pattern = re.compile(r"stockpage\.10jqka\.com\.cn/(\d{6})")
+    found: list[str] = []
+    for page in range(1, 20):  # 实测最大板块 130 只 -> 7 页，20 页足够
+        try:
+            resp = requests.get(
+                BOARD_CONS_DETAIL.format(code=code, page=page),
+                headers=BOARD_CONS_HEADERS,
+                timeout=TIMEOUT,
+            )
+            resp.raise_for_status()
+        except Exception:  # noqa: BLE001 - 单页失败即停止该板块
+            break
+        codes = pattern.findall(resp.text)
+        if not codes:
+            break
+        found.extend(codes)
+        if len(codes) < 20:  # 最后一页
+            break
+    return name, sorted(set(found))
+
+
+def _fetch_stock_boards(
+    boards: list[tuple[str, str]],
+    pools: dict[str, list[dict[str, Any]]],
+    known: dict[str, str],
+) -> tuple[dict[str, str], int]:
+    """
+    构建 个股代码 -> 行业板块名 的映射，返回 (mapping, 成分股条数)。
+
+    两条路取并集，实测覆盖率 98.4%（193 只近期涨停股里 190 只有板块）：
+      路 1  同花顺成分股页（主路径，90 个板块一次并行抓完）
+      路 2  涨停池 hybk 字段（兜底，补上成分页漏掉的股票）
+    """
+    results = _parallel_map(
+        boards, _scrape_board_members, BOARD_CONS_WORKERS, BOARD_CONS_TIMEOUT
+    )
+    mapping: dict[str, str] = {}
+    total = 0
+    for name, codes in results:
+        if not codes:
+            continue
+        total += len(codes)
+        for code in codes:
+            mapping.setdefault(code, name)
+
+    # 兜底：涨停池自带的 hybk
+    recovered = 0
+    for rows in pools.values():
+        for row in rows:
+            code = row.get("code")
+            if not code or code in mapping:
+                continue
+            board = _normalize_board_name(row.get("hybk") or "", known)
+            if board:
+                mapping[code] = board
+                recovered += 1
+    if recovered:
+        print(f"  [Watchlist] 板块映射：成分页 {total} 条 + hybk 兜底补 {recovered} 只")
+    return mapping, total
 
 
 # ============================================================
@@ -858,26 +1074,31 @@ def cache_state() -> dict[str, Any]:
 
 
 def _empty_groups() -> dict[str, Any]:
-    """三组清单的空壳：前端直接读 .items，因此永不为 null。"""
+    """清单空壳：前端直接读 .items，因此永不为 null。"""
     return {
-        "limit_up_recent": {
-            "label": "五日内涨停",
-            "hint": "5 个交易日内出现过涨停，最近一次涨停日与连板数见明细",
+        "picks": {
+            "label": "同时满足三条件",
+            "hint": "五日内涨停 · 三日内回调不超过 10% · 所属板块不破 10 日线",
             "count": 0,
             "items": [],
         },
-        "sharp_drop": {
-            "label": "三日内跌超 10%",
-            "hint": "近 3 个交易日累计跌幅超过 10%",
+        "board_ref": {
+            "label": "板块参考",
+            "hint": "近期不破 10 日线的行业板块，按离 10 日线的距离排序",
             "count": 0,
             "items": [],
         },
-        "board_streak": {
-            "label": "连续两天收涨板块",
-            "hint": "板块指数连续两个交易日收涨",
-            "count": 0,
-            "items": [],
-        },
+    }
+
+
+def _empty_funnel() -> dict[str, Any]:
+    """三条件的收敛漏斗：每一步剩下多少只，让筛选结果可解释。"""
+    return {
+        "universe": 0,        # 全市场样本
+        "limit_up": 0,        # 五日内涨停
+        "pullback": 0,        # 再叠加「三日内回调 ≤ 10%」
+        "board_hold": 0,      # 再叠加「板块不破 10 日线」= 最终 picks
+        "no_board": 0,        # 因板块映射缺失/板块数据缺失而未入选的数量
     }
 
 
@@ -887,7 +1108,7 @@ def _build_limit_up_items(
     universe: dict[str, dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """
-    合并 5 日涨停池 -> 五日内涨停清单。
+    合并 5 日涨停池 -> 五日内涨停候选（条件 A）。
 
     同一只股票可能多日涨停：limit_up_days 记录全部涨停日，
     limit_up_date/streak/limit_up_pct 取「最近一次」涨停日的数据。
@@ -959,39 +1180,92 @@ def _build_limit_up_items(
     return items
 
 
-def _build_drop_items(
+def _build_picks(
+    limit_up_items: list[dict[str, Any]],
     klines: dict[str, dict[str, Any]],
     universe: dict[str, dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """三日内跌幅 ≤ -10% 的个股清单，按跌幅从大到小（最差在前）排序。"""
-    items: list[dict[str, Any]] = []
-    for code, stat in klines.items():
+    stock_boards: dict[str, str],
+    board_index: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """
+    三条件取交集，返回 (picks, funnel)。
+
+      A  在 limit_up_items 里（五日内涨停过）
+      B  klines[code].change_3d >= DROP_LIMIT（近 3 日回调不超过 10%）
+      C  所属板块在 board_index 里且 board["above_ma10"] 为真
+
+    数据缺失时的取向（有意为之）：
+      * 条件 B 缺日 K 数据 -> 不入选。拿不到近期走势就不该进这张表。
+      * 条件 C 缺板块映射、或该板块取不到指数 -> 不计入 picks，
+        但单独计数到 funnel["no_board"]，让人知道「差一步」的有多少。
+    """
+    funnel = _empty_funnel()
+    funnel["universe"] = len(universe)
+    funnel["limit_up"] = len(limit_up_items)
+
+    picks: list[dict[str, Any]] = []
+    passed_pullback = 0
+    no_board = 0
+
+    for row in limit_up_items:
+        code = row["code"]
+        stat = klines.get(code) or {}
         change_3d = stat.get("change_3d")
-        if change_3d is None or change_3d > DROP_THRESHOLD:
+        # ---- 条件 B ----
+        if change_3d is None or change_3d < DROP_LIMIT:
             continue
-        quote = universe.get(code) or {}
-        price = quote.get("price")
-        if price is None:
-            price = stat.get("close")
-        items.append(
+        passed_pullback += 1
+
+        # ---- 条件 C ----
+        board_name = stock_boards.get(code) or ""
+        board = board_index.get(board_name) if board_name else None
+        if not board or not board.get("above_ma10"):
+            no_board += 1
+            continue
+
+        picks.append(
             {
                 "code": code,
-                "name": quote.get("name") or "",
-                "price": _round2(price),
-                "change_pct": _round2(quote.get("change_pct")),
-                "drop_3d_pct": _round2(change_3d),
-                "days": DROP_LOOKBACK,
-                "turnover_rate": _round2(quote.get("turnover_rate")),
-                "market_cap": _num(quote.get("market_cap")),
+                "name": row.get("name") or "",
+                "price": row.get("price"),
+                "change_pct": row.get("change_pct"),
+                "turnover_rate": row.get("turnover_rate"),
+                "market_cap": row.get("market_cap"),
                 "main_inflow": None,
-                # 兼容旧契约字段名
+                # 条件 A 明细
+                "days_since_limit_up": row.get("days_since_limit_up"),
+                "limit_up_date": row.get("limit_up_date"),
+                "limit_up_pct": row.get("limit_up_pct"),
+                "streak": row.get("streak"),
+                "limit_up_count": row.get("limit_up_count"),
+                "limit_up_days": row.get("limit_up_days"),
+                # 条件 B 明细
                 "change_3d": _round2(change_3d),
                 "change_5d": _round2(stat.get("change_5d")),
+                # 条件 C 明细
+                "board_code": board.get("code") or "",
+                "board_name": board.get("name") or board_name,
+                "board_change_pct": board.get("change_pct"),
+                "board_streak": board.get("streak") or 0,
+                "board_gap_pct": board.get("gap_pct"),
+                "board_hold_days": board.get("hold_days") or 0,
             }
         )
 
-    items.sort(key=lambda row: (row["drop_3d_pct"] if row["drop_3d_pct"] is not None else 0.0, row["code"]))
-    return items
+    funnel["pullback"] = passed_pullback
+    funnel["board_hold"] = len(picks)
+    funnel["no_board"] = no_board
+
+    # 排序：先看「刚涨停 + 板块最强」，即板块站位最高、涨停最近、回调最小
+    picks.sort(
+        key=lambda row: (
+            -(row.get("board_gap_pct") or 0.0),
+            row.get("days_since_limit_up") or 0,
+            -(row.get("change_3d") or 0.0),
+            row["code"],
+        )
+    )
+    return picks, funnel
 
 
 def _build_result(
@@ -1004,40 +1278,22 @@ def _build_result(
     limit_up_dates: list[str],
     boards: list[dict[str, Any]],
     boards_scanned: int,
+    board_index: dict[str, dict[str, Any]],
+    stock_boards: dict[str, str],
+    members_scanned: int,
     sources: list[dict[str, Any]],
     from_disk: bool = False,
 ) -> dict[str, Any]:
     """把各数据源的原始结果组装成前端契约结构。"""
     limit_up_items = _build_limit_up_items(pools, limit_up_dates, universe)
-    drop_items = _build_drop_items(klines, universe)
-
-    # 交集：近期涨停过、随后又跌超 10% 的股票，信号最强，单独成组
-    drop_by_code = {row["code"]: row for row in drop_items}
-    limit_up_by_code = {row["code"]: row for row in limit_up_items}
-    both_items: list[dict[str, Any]] = []
-    for code, drop in drop_by_code.items():
-        limit_up = limit_up_by_code.get(code)
-        if not limit_up:
-            continue
-        merged = dict(drop)
-        merged["last_limit_up"] = limit_up["last_limit_up"]
-        merged["limit_up_count"] = limit_up["limit_up_count"]
-        merged["limit_up_days"] = limit_up["limit_up_days"]
-        merged["limit_up_streak"] = limit_up["streak"]
-        both_items.append(merged)
-    both_items.sort(
-        key=lambda row: (row["drop_3d_pct"] if row["drop_3d_pct"] is not None else 0.0, row["code"])
-    )
+    picks, funnel = _build_picks(limit_up_items, klines, universe, stock_boards, board_index)
 
     groups = _empty_groups()
-    groups["limit_up_recent"]["count"] = len(limit_up_items)
-    groups["limit_up_recent"]["items"] = limit_up_items
-    groups["sharp_drop"]["count"] = len(drop_items)
-    groups["sharp_drop"]["items"] = drop_items
-    groups["board_streak"]["count"] = len(boards)
-    groups["board_streak"]["items"] = boards
-
-    groups["board_streak"]["scanned"] = boards_scanned
+    groups["picks"]["count"] = len(picks)
+    groups["picks"]["items"] = picks
+    groups["board_ref"]["count"] = len(boards)
+    groups["board_ref"]["items"] = boards
+    groups["board_ref"]["scanned"] = boards_scanned
 
     result: dict[str, Any] = {
         "trade_date": trade_date,
@@ -1050,19 +1306,19 @@ def _build_result(
             "scanned": len(universe),
             "klines_scanned": len(klines),
             "boards_scanned": boards_scanned,
+            "members_scanned": members_scanned,
             "elapsed_ms": int(elapsed_ms),
         },
+        "funnel": funnel,
         "sources": sources,
         "error": "",
     }
     result.update(groups)
 
-    # ---- 兼容旧契约：平铺键名 + 交集清单 ----
+    # ---- 兼容旧契约：平铺键名 ----
     result["scanned"] = len(universe)
     result["limit_up_days"] = list(limit_up_dates)
     result["limit_up_stocks"] = limit_up_items
-    result["plunge_stocks"] = drop_items
-    result["both_stocks"] = both_items
     result["streak_boards"] = boards
 
     return result
@@ -1080,6 +1336,9 @@ def _degraded_result(trade_date: str, message: str, elapsed_ms: int, sources: li
         limit_up_dates=[],
         boards=[],
         boards_scanned=0,
+        board_index={},
+        stock_boards={},
+        members_scanned=0,
         sources=sources,
     )
     result["error"] = message
@@ -1098,7 +1357,7 @@ def _scan(force: bool = False) -> dict[str, Any]:
     limit_up_dates = _recent_trade_dates(LIMIT_UP_LOOKBACK)
     sources: list[dict[str, Any]] = []
 
-    # 第一步：全市场快照（后续所有清单都要用它补名称/现价）
+    # 第二步：全市场快照（后续所有清单都要用它补名称/现价）
     try:
         universe = _fetch_universe()
         universe_error = ""
@@ -1113,15 +1372,30 @@ def _scan(force: bool = False) -> dict[str, Any]:
         )
     )
 
-    # 第二步：日 K 扫描 / 涨停池 / 板块扫描三路并行（彼此无依赖）
-    klines: dict[str, dict[str, Any]] = {}
+    # 第二步：涨停池（决定条件 A 的候选集，后面日 K 只扫这几十只）
     pools: dict[str, list[dict[str, Any]]] = {}
-    board_result: dict[str, Any] = {"boards": [], "scanned": 0, "ok": False}
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="wl-scan") as pool:
+    try:
+        pools = _fetch_limit_up_pools(limit_up_dates)
+    except Exception as exc:  # noqa: BLE001
+        print(f"  [Watchlist] pools 扫描失败: {exc}")
+
+    # 条件 B 只需要「近期涨停过」的这几十只的日 K：
+    # 全市场 5575 只约 39s 且会在 120s 超时下丢掉尾部结果，
+    # 而丢掉的恰恰可能是入选股（曾实测只剩 4112/5575，漏判 17 只）。
+    candidate_codes = {
+        row["code"] for rows in pools.values() for row in rows if row.get("code")
+    }
+    candidate_universe = {
+        code: row for code, row in universe.items() if code in candidate_codes
+    }
+
+    # 第三步：候选股日 K / 板块扫描两路并行（彼此无依赖）
+    klines: dict[str, dict[str, Any]] = {}
+    board_result: dict[str, Any] = {"boards": [], "scanned": 0, "ok": False, "index": {}, "all": []}
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="wl-scan") as pool:
         futures = {}
-        if universe:
-            futures[pool.submit(_fetch_klines, universe)] = "klines"
-        futures[pool.submit(_fetch_limit_up_pools, limit_up_dates)] = "pools"
+        if candidate_universe:
+            futures[pool.submit(_fetch_klines, candidate_universe)] = "klines"
         futures[pool.submit(_fetch_streak_boards, trade_date, INCLUDE_CONCEPTS)] = "boards"
         for future in as_completed(futures):
             kind = futures[future]
@@ -1132,10 +1406,28 @@ def _scan(force: bool = False) -> dict[str, Any]:
                 value = None
             if kind == "klines" and isinstance(value, dict):
                 klines = value
-            elif kind == "pools" and isinstance(value, dict):
-                pools = value
             elif kind == "boards" and isinstance(value, dict):
                 board_result = value
+
+    # 第三步：个股 -> 行业板块 映射（条件 C 的输入，依赖板块名录）
+    board_index: dict[str, dict[str, Any]] = board_result.get("index") or {}
+    stock_boards: dict[str, str] = {}
+    members_scanned = 0
+    board_list: list[tuple[str, str]] = list(board_result.get("all") or [])
+    known_boards: dict[str, str] = {name: code for name, code in board_list}
+    if not board_list:
+        try:
+            board_list = _fetch_board_names(concept=INCLUDE_CONCEPTS)
+            known_boards = {name: code for name, code in board_list}
+        except Exception as exc:  # noqa: BLE001
+            print(f"  [Watchlist] 板块名录获取失败: {exc}")
+    if board_list:
+        try:
+            stock_boards, members_scanned = _fetch_stock_boards(
+                board_list, pools, known_boards
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"  [Watchlist] 板块成分股映射失败: {exc}")
 
     pool_total = sum(len(rows) for rows in pools.values())
     pools_ok = any(pools.get(day) for day in limit_up_dates)
@@ -1149,15 +1441,24 @@ def _scan(force: bool = False) -> dict[str, Any]:
     sources.append(
         _source_status(
             "新浪日K",
-            bool(klines),
-            f"{len(klines)}/{len(universe)} 只" if universe else "无股票池",
+            bool(klines) or not candidate_universe,
+            f"{len(klines)}/{len(candidate_universe)} 只候选股"
+            if candidate_universe
+            else "无涨停候选",
         )
     )
     sources.append(
         _source_status(
             "同花顺板块",
             bool(board_result.get("ok")),
-            f"{board_result.get('scanned', 0)} 个板块，连日上涨 {len(board_result.get('boards') or [])} 个",
+            f"{board_result.get('scanned', 0)} 个板块，站上 10 日线 {len(board_result.get('boards') or [])} 个",
+        )
+    )
+    sources.append(
+        _source_status(
+            "板块成分股",
+            bool(stock_boards),
+            f"{len(stock_boards)} 只个股已归属行业板块（成分页 {members_scanned} 条）",
         )
     )
 
@@ -1181,6 +1482,9 @@ def _scan(force: bool = False) -> dict[str, Any]:
         limit_up_dates=limit_up_dates,
         boards=board_result.get("boards") or [],
         boards_scanned=int(board_result.get("scanned") or 0),
+        board_index=board_index,
+        stock_boards=stock_boards,
+        members_scanned=members_scanned,
         sources=sources,
     )
     if not universe:

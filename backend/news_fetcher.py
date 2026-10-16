@@ -80,10 +80,15 @@ def _retry(func, name: str, **kwargs):
     return None
 
 
-def _normalize_news(items, title_col, content_col, time_col, source_name):
+def _normalize_news(
+    items, title_col, content_col, time_col, source_name, date_col=None
+):
     """
     将 DataFrame 行转换为统一格式的 dict 列表
     [{title, content, time, source}, ...]
+
+    date_col: 当数据源只有「日期」而没有「时间」时使用，格式化为
+              YYYY-MM-DD 00:00:00（与其它源 19 字符时间串保持一致）。
     """
     if items is None:
         return []
@@ -92,8 +97,11 @@ def _normalize_news(items, title_col, content_col, time_col, source_name):
         try:
             title = str(row.get(title_col, "")).strip()
             content = str(row.get(content_col, "")).strip()
-            t = row.get(time_col, "")
-            time_str = str(t).strip() if t is not None else ""
+            if date_col is not None:
+                time_str = _date_to_stamp(row.get(date_col))
+            else:
+                t = row.get(time_col, "")
+                time_str = str(t).strip() if t is not None else ""
             if title or content:
                 result.append({
                     "title": title[:200],       # 截断过长标题
@@ -104,6 +112,17 @@ def _normalize_news(items, title_col, content_col, time_col, source_name):
         except Exception:
             continue
     return result
+
+
+def _date_to_stamp(value) -> str:
+    """把 20261015 / 2026-10-15 / Timestamp 统一成 YYYY-MM-DD 00:00:00。"""
+    if value is None:
+        return ""
+    s = str(value).strip()
+    digits = "".join(ch for ch in s if ch.isdigit())
+    if len(digits) >= 8:
+        return f"{digits[0:4]}-{digits[4:6]}-{digits[6:8]} 00:00:00"
+    return ""
 
 
 # ============================================================
@@ -249,19 +268,25 @@ def fetch_cctv_news(today: date):
     df = _retry(func, "央视新闻", date=date_str)
     if df is None:
         return []
+    # news_cctv 实际列只有 ['date', 'title', 'content'] —— 没有 time 列。
+    # 旧代码用 col_map.get("time", df.columns[-1]) 兜底，恰好落到 content 上，
+    # 于是每张卡片的「时间」位置被塞进正文前 19 个字。这里改成显式取 date 列，
+    # 并把它格式化成与其它源一致的 YYYY-MM-DD HH:MM:SS。
     col_map = {}
     for c in df.columns:
         cs = str(c)
-        if "标题" in cs or "title" in cs.lower():
+        if cs in ("date", "时间") or "时间" in cs or "time" in cs.lower():
+            col_map.setdefault("date", c)
+        elif "标题" in cs or "title" in cs.lower():
             col_map.setdefault("title", c)
         elif "内容" in cs or "content" in cs.lower():
             col_map.setdefault("content", c)
-        elif "时间" in cs or "time" in cs.lower():
-            col_map.setdefault("time", c)
     title_c = col_map.get("title", df.columns[0])
     content_c = col_map.get("content", df.columns[-1])
-    time_c = col_map.get("time", df.columns[-1])
-    items = _normalize_news(df.head(MAX_CCTV_NEWS), title_c, content_c, time_c, "央视新闻")
+    date_c = col_map.get("date")
+    items = _normalize_news(
+        df.head(MAX_CCTV_NEWS), title_c, content_c, None, "央视新闻", date_col=date_c
+    )
     print(f"  [央视新闻] 获取 {len(items)} 条")
     return items
 
