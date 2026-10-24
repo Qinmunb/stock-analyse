@@ -51,12 +51,19 @@ export default function MastheadChart() {
       const step = W / n;
       const bw = Math.max(2, step * 0.56);
 
-      // K 线：涨金、跌灰
+      // K 线颜色从当前主题读：涨=强调色、跌=墨色淡线、均线=亮强调。
+      // canvas 不认 CSS 变量，用 getComputedStyle 取值再拼 rgba。
+      const css = getComputedStyle(document.documentElement);
+      const accentRgb = css.getPropertyValue("--accent-rgb").trim();
+      const inkRgb = css.getPropertyValue("--ink-rgb").trim();
+      const goldBright = css.getPropertyValue("--gold-bright").trim();
+
+      // K 线：涨强调、跌墨灰
       candles.forEach((d, i) => {
         const cx = i * step + step / 2;
         const up = d.c >= d.o;
-        ctx.strokeStyle = up ? "rgba(201,169,98,.35)" : "rgba(140,140,150,.18)";
-        ctx.fillStyle = up ? "rgba(201,169,98,.35)" : "rgba(140,140,150,.18)";
+        ctx.strokeStyle = up ? `rgba(${accentRgb}, .35)` : `rgba(${inkRgb}, .18)`;
+        ctx.fillStyle = up ? `rgba(${accentRgb}, .35)` : `rgba(${inkRgb}, .18)`;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(cx, y(d.h));
@@ -69,7 +76,8 @@ export default function MastheadChart() {
       });
 
       // 累积均线
-      ctx.strokeStyle = "rgba(232,207,154,.5)";
+      ctx.globalAlpha = .5;
+      ctx.strokeStyle = goldBright;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       let sum = 0;
@@ -81,11 +89,20 @@ export default function MastheadChart() {
         else ctx.lineTo(cx, y(avg));
       });
       ctx.stroke();
+      ctx.globalAlpha = 1;
     };
 
     draw();
     window.addEventListener("resize", draw);
-    return () => window.removeEventListener("resize", draw);
+    // 切主题时重画：data-theme 变了，canvas 里已画上去的颜色不会自己跟着变
+    const themeObserver = new MutationObserver(draw);
+    themeObserver.observe(document.documentElement, {
+      attributeFilter: ["data-theme"],
+    });
+    return () => {
+      window.removeEventListener("resize", draw);
+      themeObserver.disconnect();
+    };
   }, []);
 
   return <canvas ref={ref} className="chart-bg" aria-hidden="true" />;

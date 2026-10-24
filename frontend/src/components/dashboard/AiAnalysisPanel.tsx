@@ -1,11 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import {
   Activity,
   AlertTriangle,
   BadgeCheck,
   BarChart3,
   Brain,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Crosshair,
   Eye,
@@ -91,6 +94,9 @@ function Section({
 }
 
 export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
+  // 完整报告默认折叠（2026-10-24）：15 个小节全铺开有 1.2 万 px 高，
+  // 盘前页只要「结论 + 综合研判」就能决策，其余按需展开。
+  const [expanded, setExpanded] = useState(false);
   const mode = analysis?.analysis_mode;
   const analyzing = loading && phase === "analyzing";
 
@@ -116,7 +122,6 @@ export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
       <div className="panel-header">
         <div>
           <h2>AI 综合研判</h2>
-          <p>新闻、指数、市场宽度、资金流向与板块表现交叉验证后的结论</p>
         </div>
         <div className="ai-state">
           <Activity className="h-4 w-4" />
@@ -167,11 +172,23 @@ export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
 
             {/* 综合研判 */}
             {text(analysis.comprehensive_summary) && (
-              <Section icon={<Sparkles className="h-4 w-4" />} title="综合研判" hint="把消息面、资金面、板块与外盘串成一条逻辑链">
+              <Section icon={<Sparkles className="h-4 w-4" />} title="综合研判">
                 <p className="ai-summary">{text(analysis.comprehensive_summary)}</p>
               </Section>
             )}
 
+            {/* 完整报告（默认折叠）：市场环境 / 资金 / 联动验证 / 热点 /
+                情景推演 / 要闻排序 / 政策 … 全部细节按需展开 */}
+            <button
+              type="button"
+              className="ai-toggle"
+              onClick={() => setExpanded((v) => !v)}
+              aria-expanded={expanded}
+            >
+              {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              {expanded ? "收起完整报告" : "展开完整报告 · 联动验证 / 热点 / 情景推演"}
+            </button>
+            <div className="ai-full" hidden={!expanded}>
             {/* 市场环境 */}
             {env && (
               <Section icon={<Compass className="h-4 w-4" />} title="市场环境四维">
@@ -257,7 +274,6 @@ export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
               <Section
                 icon={<Crosshair className="h-4 w-4" />}
                 title="新闻 → 板块联动验证"
-                hint="用真实板块涨跌幅检验新闻方向，而不是只复述新闻"
               >
                 <ul className="linkage-list">
                   {linkage.map((row, i) => (
@@ -393,7 +409,7 @@ export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
 
             {/* 情景推演 */}
             {scenarios.length > 0 && (
-              <Section icon={<Eye className="h-4 w-4" />} title="情景推演" hint="给出触发信号，而不是预测点位">
+              <Section icon={<Eye className="h-4 w-4" />} title="情景推演">
                 <div className="scenario-grid">
                   {scenarios.map((s, i) => {
                     const tone = s.name === "乐观" ? "bull" : s.name === "悲观" ? "bear" : "neutral";
@@ -449,7 +465,7 @@ export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
               </Section>
 
               {/* 关注标的 */}
-              <Section icon={<Eye className="h-4 w-4" />} title="关注标的" hint="仅来自行情数据中真实出现的个股">
+              <Section icon={<Eye className="h-4 w-4" />} title="关注标的">
                 {watchlist.length === 0 ? (
                   <p className="muted">无</p>
                 ) : (
@@ -471,7 +487,7 @@ export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
 
             {/* 要闻 */}
             {headlines.length > 0 && (
-              <Section icon={<Brain className="h-4 w-4" />} title="盘前要闻" hint="按重要性排序">
+              <Section icon={<Brain className="h-4 w-4" />} title="盘前要闻">
                 <ul className="headline-list">
                   {headlines.map((h, i) => (
                     <li key={i}>
@@ -580,6 +596,7 @@ export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
                 </Section>
               )}
             </div>
+            </div>{/* /ai-full */}
 
             {/* 数据来源与免责 */}
             <div className="ai-footnote">

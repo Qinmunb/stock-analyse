@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
     const token = createSession(
       getUserByUsername(username)!.id
     );
-    return withCookie(token, body.next);
+    return withCookie(token, body.next, request);
   }
 
   const u = getUserByUsername(username);
@@ -61,10 +61,28 @@ export async function POST(request: NextRequest) {
     .prepare("UPDATE users SET last_login_at = ? WHERE id = ?")
     .run(Math.floor(Date.now() / 1000), u.id);
 
-  return withCookie(token, body.next);
+  return withCookie(token, body.next, request);
 }
 
-function withCookie(token: string, next?: string) {
+// cookie 要不要带 Secure，必须看**这次请求实际走没走 HTTPS**，不能看 NODE_ENV。
+//
+// 踩过的坑：这里原本写的是 `process.env.NODE_ENV === "production"`。`next start`
+// 下 NODE_ENV 恒为 production，于是不管请求从哪来都发 Secure。本机调试走
+// localhost 一直正常（回环被视为可信来源，Secure cookie 照存），但手机通过
+// 局域网 http://192.168.1.186:3000 打开时是非安全上下文，浏览器会**静默丢弃**
+// 带 Secure 的 cookie —— 服务端返回 200、会话也真的写进了库，手机却没存下
+// cookie，下一次请求又被门禁弹回登录页。用户看到的现象是「密码没错，就是
+// 登不进去」，而服务端日志一切正常，极难排查。
+//
+// 隧道（Cloudflare）会带 x-forwarded-proto；直连 https 时看 URL 协议。
+function isHttps(request: NextRequest): boolean {
+  const fwd = request.headers.get("x-forwarded-proto");
+  // 代理链可能是 "https,http" 这种列表，取最靠近客户端的第一段
+  if (fwd) return fwd.split(",")[0].trim().toLowerCase() === "https";
+  return request.nextUrl.protocol === "https:";
+}
+
+function withCookie(token: string, next: string | undefined, request: NextRequest) {
   // next 只接受站内相对路径，否则会被拿来当开放重定向 ——
   // 攻击者可以构造请求把你甩到钓鱼站。
   let dest = "/";
@@ -75,7 +93,7 @@ function withCookie(token: string, next?: string) {
   res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttps(request),
     maxAge: 60 * 60 * 24 * 30,
     path: "/",
   });

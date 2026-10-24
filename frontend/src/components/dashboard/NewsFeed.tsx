@@ -29,7 +29,7 @@ export default function NewsFeed({ rawNews, analysis, loading, phase, error, onR
   );
 
   return <section className="panel news-section">
-    <div className="panel-header"><div><h2>证据新闻</h2><p>{rawNews ? `${rawNews.sources_succeeded}/${rawNews.sources_attempted} 个来源可用 · ${analysis ? "AI 已完成归纳 · " : ""}点击条目展开摘要` : "正在连接数据源"}</p></div><button className="refresh-btn" onClick={onRefresh} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "spin" : ""}`} />{loading ? (phase === "analyzing" ? "AI 分析中" : "拉取中") : "刷新快照"}</button></div>
+    <div className="panel-header"><div><h2>证据新闻</h2><p>{rawNews ? `${rawNews.sources_succeeded}/${rawNews.sources_attempted} 个来源可用` : "正在连接数据源"}</p></div><button className="refresh-btn" onClick={onRefresh} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "spin" : ""}`} />{loading ? (phase === "analyzing" ? "AI 分析中" : "拉取中") : "刷新快照"}</button></div>
     {error && <div className="alert-note" style={{ margin: "16px 24px 0" }}><AlertTriangle /><span>{error}</span></div>}
     {rawNews && <div className="news-tabs">{SOURCE_TABS.map(({ key, label }) => <button key={key} onClick={() => setActiveTab(key)} className={`news-tab ${activeTab === key ? "active" : ""}`}>{label}{key !== "all" && <span className="tab-cnt">({(rawNews[key as keyof NewsFetchResult] as NewsItem[]).length})</span>}</button>)}</div>}
     {loading && phase === "fetching" ? <div className="news-list">{Array.from({ length: 6 }).map((_, i) => <NewsCardSkeleton key={i} />)}</div> : sorted.length ? <div className="news-list">{sorted.slice(0, 50).map((item, i) => <NewsCard key={`${item.source}-${i}`} item={item} />)}</div> : <div className="empty-block"><p className="empty-copy">当前来源没有新闻。</p></div>}

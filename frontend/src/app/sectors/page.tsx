@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, RefreshCw, Target } from "lucide-react";
 import SectorMonitor from "@/components/dashboard/SectorMonitor";
 import MarketBreadth from "@/components/dashboard/MarketBreadth";
+import GainersLosers from "@/components/dashboard/GainersLosers";
 import { useMarketOverview } from "@/hooks/useMarketOverview";
 import { PHASE_LABEL, fmtAmount, fmtInflow, fmtPct, timeOnly, tone } from "@/lib/market";
 import type { SectorBoard } from "@/types";
@@ -30,14 +32,12 @@ function IndexStrip({
 
 function FlowBoard({
   title,
-  hint,
   icon,
   boards,
   mode = "change",
   emptyText,
 }: {
   title: string;
-  hint: string;
   icon: React.ReactNode;
   boards: SectorBoard[];
   mode?: "change" | "leader";
@@ -48,7 +48,6 @@ function FlowBoard({
       <div className="panel-header">
         <div>
           <h2>{title}</h2>
-          <p>{hint}</p>
         </div>
         {icon}
       </div>
@@ -78,6 +77,39 @@ function FlowBoard({
 export default function SectorsPage() {
   const { overview, loading, refreshing, phase, refresh } = useMarketOverview();
 
+  // 金刚区「涨跌榜 / 市场宽度」是跨页锚点链接（/sectors#sec-movers）。
+  // Next 客户端导航带 hash 不会自动滚动；且导航用的是 pushState（不触发
+  // hashchange），本 effect 挂载时 hash 可能还没写进 location。所以用
+  // 100ms 轮询等 hash + 元素同时就绪（上限 ~2s），再延迟一拍滚过去，
+  // 避免滚完又被首帧表格骨架顶走。
+  useEffect(() => {
+    let tries = 0;
+    let done = false;
+    let timer = 0;
+    const poll = () => {
+      if (done) return;
+      const hash = location.hash;
+      if (hash) {
+        const el = document.querySelector(hash);
+        if (el) {
+          done = true;
+          window.setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 350);
+          // 首滚之后表格骨架会陆续替换成真实数据，锚点上方的板块表变高会把
+          // 锚点顶下去；1.2s 后用无动画滚动校正一次，那时数据基本稳定。
+          window.setTimeout(() => el.scrollIntoView({ behavior: "auto", block: "start" }), 1200);
+          return;
+        }
+      }
+      if (++tries > 20) return;
+      timer = window.setTimeout(poll, 100);
+    };
+    poll();
+    return () => {
+      done = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   return (
     <div className="page-wrap">
       {/* ---------- 内页刊头 ---------- */}
@@ -87,10 +119,6 @@ export default function SectorsPage() {
           <h1>
             资金往哪里集中，<em>强弱一眼可见</em>。
           </h1>
-          <p className="lede">
-            按涨幅与主力净流入跟踪全部板块，标出新晋与涨速异动，可展开查看成分股。判断指数涨跌的「真实度」，
-            先看板块，再看指数。
-          </p>
         </div>
         <div className="page-head-tools">
           <span className={`phase-chip ${phase === "trading" ? "live" : ""}`}>{PHASE_LABEL[phase]}</span>
@@ -112,12 +140,11 @@ export default function SectorsPage() {
       )}
 
       {/* ---------- 01 板块 ---------- */}
-      <div className="section-head">
+      <div className="section-head" id="sec-sectors">
         <h2>
           板块排行 · <em>谁在领涨</em>
         </h2>
         <span className="no">01 / 板块</span>
-        <span className="sub">行业与概念双口径 · 主力净流入含超大单与大单</span>
       </div>
       <section className="sector-layout">
         <div className="sector-main">
@@ -127,21 +154,18 @@ export default function SectorsPage() {
         <aside className="side-stack">
           <FlowBoard
             title="主力净流入居前"
-            hint="超大单 + 大单净额"
             icon={<ArrowUpRight className="h-5 w-5 text-up" />}
             boards={overview?.top_inflow_boards ?? []}
             emptyText="暂无主力资金数据（数据源可能已降级）。"
           />
           <FlowBoard
             title="主力净流出居前"
-            hint="超大单 + 大单净额"
             icon={<ArrowDownRight className="h-5 w-5 text-down" />}
             boards={overview?.top_outflow_boards ?? []}
             emptyText="暂无主力资金数据。"
           />
           <FlowBoard
             title="概念板块领先"
-            hint="题材活跃度（概念口径）"
             icon={<Target className="h-5 w-5 text-gold" />}
             boards={overview?.top_concept_boards ?? []}
             mode="leader"
@@ -149,7 +173,6 @@ export default function SectorsPage() {
           />
           <FlowBoard
             title="领跌行业板块"
-            hint="主力资金（超大单 + 大单）净额"
             icon={<ArrowDownRight className="h-5 w-5 text-ink-faint" />}
             boards={overview?.bottom_industry_boards ?? []}
             emptyText="暂无数据。"
@@ -158,12 +181,11 @@ export default function SectorsPage() {
       </section>
 
       {/* ---------- 02 宽度 ---------- */}
-      <div className="section-head">
+      <div className="section-head" id="sec-breadth">
         <h2>
           市场宽度 · <em>涨跌分布</em>
         </h2>
         <span className="no">02 / 宽度</span>
-        <span className="sub">涨跌家数、分布与封板质量</span>
       </div>
       <div className="bento">
         <div className="b-12 bcell">
@@ -177,11 +199,24 @@ export default function SectorsPage() {
         </div>
       </div>
 
+      {/* ---------- 03 涨跌榜（2026-10-24 从盘前页划入：盘中个股强弱归这里） ---------- */}
+      <div className="section-head" id="sec-movers">
+        <h2>
+          个股涨跌榜 · <em>强弱两端</em>
+        </h2>
+        <span className="no">03 / 涨跌榜</span>
+      </div>
+      <div className="bento">
+        <div className="b-12 bcell">
+          <GainersLosers />
+        </div>
+      </div>
+
       <div className="section-head">
         <h2>
           继续核对 · <em>其他入口</em>
         </h2>
-        <span className="no">03 / 下一步</span>
+        <span className="no">04 / 下一步</span>
       </div>
       <div className="bento">
         <div className="b-12 bcell">

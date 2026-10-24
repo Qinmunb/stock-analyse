@@ -1,203 +1,326 @@
-# 线上部署（stock.qmapi.xyz）
+# 股票监测站点 · 部署与运维手册
 
-## 现状
+> 公网地址：https://stock.qmapi.xyz
+> 部署方式：本机服务器 + Cloudflare Tunnel（无需公网 IP、无需备案）
+> 文档更新：2026-10-24
 
-| 项 | 值 |
+---
+
+## 一、架构总览
+
+```
+   浏览器
+     |  https
+     v
+Cloudflare 边缘 (stock.qmapi.xyz)
+     |
+Cloudflare Tunnel  (cloudflared, 协议 http2)
+     |  http://127.0.0.1:3000
+     v
+Next.js 前端  :3000   (生产模式 next start)
+     |
+     |  http://127.0.0.1:8000
+     v
+FastAPI 后端  :8000   (uvicorn)
+     |
+     +-- 账号库: %LOCALAPPDATA%\StockMonitor\data\users.db
+```
+
+四个进程，两个守护：
+
+| 进程 | 说明 | 谁拉起 |
+|---|---|---|
+| `node next start -p 3000` | 前端 | stock-supervisor |
+| `python -m uvicorn` | 后端 | stock-supervisor |
+| `cloudflared tunnel run relay` | 隧道 | tunnel-watchdog |
+| `stock-supervisor.cjs` | 前后端守护 | 开机自启 / 手动 |
+| `tunnel-watchdog.cjs` | 隧道守护 | 开机自启 / 手动 |
+
+---
+
+## 二、关键路径一览
+
+| 用途 | 路径 |
 |---|---|
-| 公网地址 | https://stock.qmapi.xyz |
-| 访问控制 | 账号密码登录（`SITE_USER` / `SITE_PASSWORD`） |
-| 前端 | Next.js 生产模式 `next start -p 3000`（仅本机） |
-| 后端 | FastAPI `uvicorn main:app --port 8000`（仅本机） |
-| 对外通道 | Cloudflare 命名隧道 `relay`，与中转站共用同一条隧道 |
-| 域名解析 | Cloudflare DNS，CNAME 指向隧道 |
-| 守护 | `stock-supervisor.cjs`，开机自启 + 崩溃自愈 |
+| 项目根目录 | `C:\Users\dell\Desktop\股票监测` |
+| 前端 | `C:\Users\dell\Desktop\股票监测\frontend` |
+| 后端 | `C:\Users\dell\Desktop\股票监测\backend` |
+| Node | `D:\Environment\nodejs\node.exe` |
+| Python | `C:\Users\dell\AppData\Local\Programs\Python\Python310\python.exe` |
+| cloudflared | `C:\Users\dell\AppData\Local\AiRelayStation\cloudflared.exe` |
+| 隧道配置 | `C:\Users\dell\.cloudflared\config.yml` |
+| 隧道凭证 | `C:\Users\dell\.cloudflared\4c44a878-707e-4f5d-8641-cd85faf3ed78.json` |
+| 守护脚本目录 | `C:\Users\dell\AppData\Local\StockMonitor` |
+| 账号库 | `C:\Users\dell\AppData\Local\StockMonitor\data\users.db` |
+| 日志 | `C:\Users\dell\AppData\Local\StockMonitor\*.log` |
+| 桌面启动器 | `C:\Users\dell\Desktop\启动股票站.cmd` |
 
-本机跑服务器是可行的，前提是**电脑一直开机且不休眠**。这是当前方案的前提。
+---
 
-## 为什么 8000 端口不直接暴露
+## 三、首次部署（从零到上线）
 
-前端所有页面都通过同源 `/api/*`（Next.js Route Handler）代理去问后端，
-所以后端只监听 `127.0.0.1`，公网看不到它。这样做的好处：
-
-1. 只暴露一个域名，端口不用一个个开
-2. 没有跨域问题（浏览器视角全是同源请求）
-3. 后端以后加自己的鉴权/限流时，改一处即可
-
-`frontend/src/app/api/health/route.ts` 是这套代理里新增的一个，
-专门给页面顶部的「服务在线」指示灯用 —— 原来它直接 `fetch("http://127.0.0.1:8000")`，
-那在域名下永远连不上（浏览器在用户机器上跑）。
-
-## 访问控制（账号体系）
-
-站点是**多用户账号制**，不再是一把共享密码。
-
-| 项 | 值 |
-|---|---|
-| 账号库 | `%LOCALAPPDATA%\StockMonitor\data\users.db`（项目目录外，不进 git） |
-| 密码哈希 | scrypt（N=16384, r=8, p=1），格式 `scrypt$N$r$p$salt$hash` |
-| 会话 | httpOnly cookie `stock_session`，服务端只存 `sha256(token)` |
-| 会话有效期 | 30 天 |
-| 开放注册 | `SITE_ALLOW_REGISTER=1` 开关控制 |
-
-### 开关（都在 `frontend/.env.local`）
-
-```bash
-SITE_ALLOW_REGISTER=1     # 1=开放注册，删掉或改 0=关闭（返回 403）
-SITE_INVITE_CODE=         # 可选：设了之后注册必须填对邀请码，做封闭注册
-```
-
-新注册用户一律 `role=user`。**第一个注册的人自动成为 `admin`**
-（`countUsers() === 0` 时判定），所以部署完要你自己去注册，抢注不到管理员。
-用测试脚本注册完记得把测试账号删掉，否则管理员位就落到脚本手里了。
-
-### 为什么账号存在项目目录外
-
-1. 项目在桌面中文路径下，`.gitignore` 规则容易漏 —— 账号表进 git 等于把口令
-   哈希一起提交了。放在 `%LOCALAPPDATA%` 根本不会被 git 看见；
-2. 换机器 / 重装项目时账号不丢。
-
-### 为什么不用中转站那套「加盐 sha256」
-
-sha256 太快了，现代显卡每秒几百亿次 —— 库一旦泄露（备份落到网盘、sqlite 文件
-被人拿走），纯 sha256 几分钟就能爆破弱密码。这里用 scrypt（内存硬函数），
-成本可调，是口令存储的正确默认。
-
-### 认证为什么不放后端 uvicorn
-
-认证发生在 `proxy` 和 Route Handler 里（Next 进程内）。如果账号表由 uvicorn 管，
-就等于让认证反过来依赖它在线 —— 后端一挂，全站人谁都登不进来。
-账号存储必须和认证逻辑在同一进程里。`proxy` 默认就是 Node runtime，
-`node:sqlite` 可直接用，零依赖。
-
-### 防批量注册
-
-`src/lib/register-limit.ts`：按 IP 的内存滑动窗口，**每 IP 每小时最多成功注册 20 个**。
-
-**只统计成功建号的请求**，失败的尝试（密码不一致、账号重名、格式不对）
-一律不消耗配额。这一点很关键：早期版本统计所有尝试，结果同一 IP 下
-正常用户输错两次就把额度用光，注册直接被挡 —— 那是设计缺陷，不是防刷需要。
-
-IP 取 `CF-Connecting-IP`，取不到才退 `x-forwarded-for`。实测隧道正常：
-
-```
-GET /api/debug/ip
-{"resolvedIp":"112.24.146.255","headers":{"cf-connecting-ip":"112.24.146.255",...}}
-```
-
-所以限流是**按人**算的，不是全站共用一个桶（后者一旦发生，第 20 个注册者
-之后所有人都注册不了）。`/api/debug/ip` 就是为了随时能确认这一点 ——
-如果哪天 `resolvedIp` 变成 `unknown`，说明隧道配置变了，日志里会打警告。
-
-内存窗口对本场景足够，且重启即清空。
-
-### 手机端（窄屏）
-
-登录页在 390px 这类窄屏上有过横向溢出：右侧被裁、密码框的「显示」按钮点不到。
-两个根因，都已修：
-
-1. **`.auth` 的 grid 列用了裸 `fr`** —— grid 子项默认 `min-width:auto`，
-   内容（长句、nowrap 元素）会把列撑得比视口还宽。改成 `minmax(0, 1.15fr)`
-   并给两个子项加 `min-width: 0`；
-2. **`.auth-logo` 是 `inline-flex` 且没换行** —— 「盘前. + PRE-MARKET TERMINAL」
-   这一行（13.5px + .22em 字距 ≈ 16.5px/字符）本身就比 390px 宽。
-   改成 `flex` + `flex-wrap: wrap` + `min-width: 0`。
-
-另外加了 `@media (max-width: 560px)`：品牌区压到最小，首屏直接是表单；
-输入框字号下限 16px（小于它 iOS Safari 会自动放大页面，登录时很烦）。
-
-### 登录失败诊断
-
-登录/注册失败时，页面下方会显示一行低调的诊断信息：
-
-```
-诊断  HTTP 401 | ua=iPhone... | screen=390x844 | tz=Asia/Shanghai | secure=true
-```
-
-手机上打不开时没法看控制台，用户也不会描述到底是「转圈」「白屏」还是
-「密码错」。这一行是唯一的信息出口 —— 用户截图发过来就能定位。
-
-### 顶栏
-
-登录后顶栏右侧显示当前用户名，管理员额外带 `ADMIN` 标记，旁边是「退出」按钮。
-
-### 应急通道
-
-`SITE_USER` / `SITE_PASSWORD` 保留为单密码模式，仅在**账号库完全为空**且这两个
-都非空时生效（正常情况留空即可）。留着的意义是：万一账号库坏了、你自己也登不
-进来，还有一条路进站。
-
-### 账号管理
-
-目前没有管理界面，用命令行：
+### 第 1 步：装运行时
 
 ```powershell
-node -e "const{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(process.env.LOCALAPPDATA+'\\StockMonitor\\data\\users.db');console.log(d.prepare('SELECT id,username,role,status FROM users').all())"
+node -v          # 需要 Node 20+
+python --version # 需要 Python 3.10+
 ```
 
-停用某账号（而不是删掉，保留其数据痕迹）：
+本机实际路径：
 
-```sql
-UPDATE users SET status='disabled' WHERE username='xxx';
-```
+- Node: `D:\Environment\nodejs\node.exe`
+- Python: `C:\Users\dell\AppData\Local\Programs\Python\Python310\python.exe`
 
-删号：
-
-```sql
-DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE username='xxx');
-DELETE FROM users WHERE username='xxx';
-```
-
-## 日常运维
-
-### 查看状态
+### 第 2 步：装项目依赖
 
 ```powershell
-Get-NetTCPConnection -State Listen -LocalPort 3000,8000
-Get-Content "$env:LOCALAPPDATA\StockMonitor\supervisor.log" -Tail 30
+cd "C:\Users\dell\Desktop\股票监测\frontend"
+npm install
+
+cd "C:\Users\dell\Desktop\股票监测\backend"
+& "C:\Users\dell\AppData\Local\Programs\Python\Python310\python.exe" -m pip install -r requirements.txt
 ```
 
-### 出问题了先看这个日志
+### 第 3 步：配置环境变量
 
-`%LOCALAPPDATA%\StockMonitor\supervisor.log` 会记录：
-每次启动、崩溃退出、重启、健康检查失败。客户说「打不开」时先看它。
+`frontend\.env.local`：
 
-前端/后端的 stdout 与 stderr 分别在同目录的
-`frontend.out.log` / `frontend.err.log` / `backend.out.log` / `backend.err.log`。
+```
+NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
 
-### 改完前端代码要重新构建
+# 站点认证 —— 多用户模式
+SITE_ALLOW_REGISTER=1
 
-守护跑的是**生产构建**，改代码后必须重新 build 才生效：
+# 旧单密码模式（应急通道，多用户库有账号后走账号登录）
+SITE_USER=
+SITE_PASSWORD=
+```
+
+要点：
+
+- 账号存 `%LOCALAPPDATA%\StockMonitor\data\users.db`，**不在项目目录里**，不会进 git。
+- **第一个注册的人自动成为管理员。**
+- 注册限流：只统计成功建号，每 IP 每小时 20 个，真实 IP 取 `CF-Connecting-IP`。
+- `SITE_ALLOW_REGISTER=0` 可随时关掉公开注册。
+
+`backend\.env` 里放行情源等后端配置（akshare 等），按需填写。
+
+### 第 4 步：构建前端
 
 ```powershell
 cd "C:\Users\dell\Desktop\股票监测\frontend"
 npm run build
-Stop-Process -Id (Get-NetTCPConnection -State Listen -LocalPort 3000).OwningProcess -Force
 ```
 
-### 隧道
+生产模式必须先 build，否则 `next start` 会报错或跑空壳。
 
-和 AI 中转站共用 Cloudflare 命名隧道 `relay`（`~/.cloudflared/config.yml`）。
-改完 config 后要重启隧道：结束 `cloudflared` 进程，再跑开机启动项里的
-`AiRelayNamedTunnel.vbs`。
+### 第 5 步：本地自测
 
-`config.yml` 里两个域名：
+```powershell
+# 终端 1 —— 后端
+cd "C:\Users\dell\Desktop\股票监测\backend"
+& "C:\Users\dell\AppData\Local\Programs\Python\Python310\python.exe" -m uvicorn main:app --host 127.0.0.1 --port 8000
+
+# 终端 2 —— 前端
+cd "C:\Users\dell\Desktop\股票监测\frontend"
+& "D:\Environment\nodejs\node.exe" node_modules\next\dist\bin\next start -p 3000
+```
+
+验证：
+
+```
+http://127.0.0.1:8000/api/health   -> 200
+http://127.0.0.1:3000/login        -> 200
+```
+
+### 第 6 步：配置 Cloudflare Tunnel
+
+安装 cloudflared，登录后创建隧道：
+
+```powershell
+cloudflared tunnel login
+cloudflared tunnel create relay
+```
+
+写入 `C:\Users\dell\.cloudflared\config.yml`：
 
 ```yaml
-- hostname: api.qmapi.xyz     # AI 中转站 -> 127.0.0.1:8787
-- hostname: stock.qmapi.xyz   # 股票监测 -> 127.0.0.1:3000
+tunnel: relay
+credentials-file: C:\Users\dell\.cloudflared\4c44a878-707e-4f5d-8641-cd85faf3ed78.json
+protocol: http2
+ingress:
+  - hostname: stock.qmapi.xyz
+    service: http://127.0.0.1:3000
+    originRequest:
+      connectTimeout: 30s
+  - service: http_status:404
 ```
 
-## 本地开发照旧
+把域名指向隧道：
 
-`launch.bat` 仍然可用。本机访问（`localhost`）不受密码影响，
-所以平时开发不用登录。
+```powershell
+cloudflared tunnel route dns relay stock.qmapi.xyz
+```
 
-## 上线前要确认的事
+**`protocol: http2` 必须写。** 本机所在网络屏蔽了 Cloudflare 的 QUIC 协议，
+用默认 QUIC 会反复出现 `failed to dial edge with quic: timeout`，
+隧道一建就断，站点显示 **Error 1033**。这是本部署最关键的一行配置。
 
-- [ ] 电脑接了电且**关闭了睡眠/休眠**（笔记本合盖会断服务）
-- [ ] 豆包 API 余额充足（每次 AI 研判都真扣钱）
-- [ ] 域名已在工信部备案（.xyz 需要），否则可能被运营商拦
-- [ ] **你自己去注册第一个账号**（第一个注册的自动是管理员，别人抢不到）
-- [ ] 想做封闭注册的话，设 `SITE_INVITE_CODE` 并把 `SITE_ALLOW_REGISTER` 留着
-- [ ] 分享链接时用 `/login?mode=register`，比手打地址靠谱
+### 第 7 步：加开机自启
 
+两个启动项放进 `开始菜单 -> 启动`：
+
+`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`
+
+| 文件 | 作用 |
+|---|---|
+| `StockMonitor.vbs` | 拉起 `stock-supervisor.cjs`（前后端守护） |
+| `TunnelWatchdog.vbs` | 拉起 `tunnel-watchdog.cjs`（隧道守护） |
+
+---
+
+## 四、日常启动
+
+### 方式 A：桌面一键（推荐给非技术场景）
+
+双击桌面 **`启动股票站`**。
+
+脚本会依次：检查隧道 → 检查守护 → 缺哪个补哪个 → 等前端就绪 → 打印状态。
+
+### 方式 B：命令行
+
+```powershell
+# 前后端守护
+Start-Process "D:\Environment\nodejs\node.exe" `
+  -ArgumentList "C:\Users\dell\AppData\Local\StockMonitor\stock-supervisor.cjs" -WindowStyle Hidden
+
+# 隧道守护
+Start-Process "D:\Environment\nodejs\node.exe" `
+  -ArgumentList "C:\Users\dell\AppData\Local\StockMonitor\tunnel-watchdog.cjs" -WindowStyle Hidden
+```
+
+### 方式 C：手动单起（调试用）
+
+```powershell
+# 隧道
+cd C:\Users\dell\.cloudflared
+& "C:\Users\dell\AppData\Local\AiRelayStation\cloudflared.exe" tunnel run relay
+
+# 前端
+cd "C:\Users\dell\Desktop\股票监测\frontend"
+& "D:\Environment\nodejs\node.exe" node_modules\next\dist\bin\next start -p 3000
+
+# 后端
+cd "C:\Users\dell\Desktop\股票监测\backend"
+& "C:\Users\dell\AppData\Local\Programs\Python\Python310\python.exe" -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+---
+
+## 五、两个守护进程
+
+### stock-supervisor.cjs（前后端）
+
+- 单实例：抢锁端口 `9350`，抢不到就退出，不会重复启动。
+- 保活：后端或前端退出 → 退避重拉（3s → 60s）。
+- 健康检查：每 30 秒探端口，连续 3 次不通才判定需要重启。
+- 端口被别的实例占用时只监控不接管。
+- 日志：`supervisor.log`
+
+### tunnel-watchdog.cjs（隧道）
+
+- 单实例：抢锁端口 `9351`。
+- 每 15 秒用 `tasklist` 查 `cloudflared.exe` 是否活着。
+- 掉了就重连，退避 5s → 45s。
+- **用 `wscript.exe` 启动隧道**，不弹控制台窗口（用 `cmd /c start /B` 会一直弹黑窗）。
+- 日志：`tunnel-watchdog.log`
+
+---
+
+## 六、排障手册
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 浏览器显示 **Error 1033** | 隧道进程没跑 | 双击桌面 `启动股票站`；或看 `tunnel-watchdog.log` |
+| 隧道反复掉线 | QUIC 被墙，配置缺 `protocol: http2` | 检查 `config.yml`，补上后重启隧道 |
+| 本地 3000/8000 通，公网不通 | 只有隧道挂了 | 重启 cloudflared 或 tunnel-watchdog |
+| 本地也 502 | 前端没编译完 | Next.js 生产模式首次启动要 40-60 秒，等一下再测 |
+| 前端报 `EADDRINUSE :::3000` | 端口被占 | 结束占用的 node 进程，让守护重新拉 |
+| 桌面脚本一闪而过 | 窗口被关掉 | 脚本用 `wscript` 拉子进程，窗口关了也不影响服务 |
+| 注册不了 | `SITE_ALLOW_REGISTER` 被关 | 改回 `1` 并重启前端 |
+| 守护日志刷 `tunnel is DOWN` | 误判（已修） | 现在只在状态真正翻转时记录 |
+
+### 快速诊断命令
+
+```powershell
+# 看端口
+netstat -ano | findstr "LISTENING" | findstr ":3000 :8000"
+
+# 看进程
+Get-Process cloudflared
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -like '*stock-supervisor*' -or $_.CommandLine -like '*tunnel-watchdog*' } |
+  Select-Object ProcessId, CommandLine
+
+# 三连测
+Invoke-WebRequest http://127.0.0.1:8000/api/health -UseBasicParsing
+Invoke-WebRequest http://127.0.0.1:3000/login -UseBasicParsing
+Invoke-WebRequest https://stock.qmapi.xyz/login -UseBasicParsing
+```
+
+**注意**：`curl` 测公网会返回 200，但 Cloudflare 的错误页也是 200，
+必须检查内容里有没有 `1033` 才算真通。
+
+---
+
+## 七、更新代码后
+
+```powershell
+cd "C:\Users\dell\Desktop\股票监测\frontend"
+npm run build
+```
+
+然后重启前端：
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -like '*stock-supervisor*' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+```
+
+守护会在 30 秒内把前端拉起来（会先重新 build 过一次，请预留编译时间）。
+
+后端改动同理，重启 `stock-supervisor` 即可。
+
+---
+
+## 八、常用管理命令
+
+```powershell
+# 重新构建前端
+cd "C:\Users\dell\Desktop\股票监测\frontend"; npm run build
+
+# 重启全部（推荐用守护自动恢复）
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -like '*stock-supervisor*' -or $_.CommandLine -like '*tunnel-watchdog*' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Get-Process cloudflared -ErrorAction SilentlyContinue | Stop-Process -Force
+# 然后双击桌面 启动股票站.cmd
+
+# 备份账号库
+Copy-Item "C:\Users\dell\AppData\Local\StockMonitor\data\users.db" `
+          "C:\Users\dell\AppData\Local\StockMonitor\data\users.db.bak"
+
+# 恢复 DNS（如果误删了）
+cloudflared tunnel route dns relay stock.qmapi.xyz
+```
+
+---
+
+## 九、安全提醒
+
+1. **账号库不要提交到 git。** 它在 `%LOCALAPPDATA%`，本来就在项目外。
+2. **不要随便删 API Key / 清库。** 误删 `api_keys` 表会导致 HTTP 401。
+3. **不要重置管理员密码**，除非用户明确同意。
+4. **对外商用前确认**：用户协议页面、隐私政策、经营资质。
+5. **本机是服务器**：电脑关机 = 站点下线。长期商用建议迁到云服务器（月费几十块）。

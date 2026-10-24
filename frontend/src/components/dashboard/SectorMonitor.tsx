@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useBoardStocks, useSectorMonitor } from "@/hooks/useSectorMonitor";
 import { PHASE_LABEL, fmtInflow, fmtPct, timeOnly, tone } from "@/lib/market";
+import WatchAddButton from "@/components/watch/WatchAddButton";
 import type { BoardSort, BoardType, SectorWatchRow } from "@/types";
 
 interface Props {
@@ -124,6 +125,7 @@ function BoardRow({ row, onToggle, expanded }: { row: SectorWatchRow; onToggle: 
                   <span className="num text-ink-soft">
                     {stock.main_inflow === null ? "—" : fmtInflow(stock.main_inflow)}
                   </span>
+                  <WatchAddButton code={stock.code} name={stock.name} />
                 </li>
               ))}
             </ul>
@@ -154,12 +156,12 @@ export default function SectorMonitor({
       <div className="panel-header">
         <div>
           <h2>盘中领涨板块监测</h2>
-          <p>
-            {strongest
-              ? `当前最强：${strongest.name} ${fmtPct(strongest.change_pct)}`
-              : "按涨幅与主力资金实时跟踪板块强弱"}
-            {meta.total > 0 && ` · 覆盖 ${meta.total} 个板块`}
-          </p>
+          {strongest && (
+            <p>
+              {`当前最强：${strongest.name} ${fmtPct(strongest.change_pct)}`}
+              {meta.total > 0 && ` · 覆盖 ${meta.total} 个板块`}
+            </p>
+          )}
         </div>
         <div className="monitor-tools">
           <span className={`phase-chip ${phase === "trading" ? "live" : ""}`}>{PHASE_LABEL[phase]}</span>

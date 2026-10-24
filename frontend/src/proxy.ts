@@ -81,6 +81,13 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // PWA 静态资源放行：manifest 与图标不含任何数据，而浏览器安装流程
+  // （抓 manifest / 图标 / 截取启动画面）不带登录 cookie —— 拦住它们
+  // 等于永远装不上 PWA。线上曾因这条缺失把 manifest 307 到 /login。
+  if (pathname === "/manifest.webmanifest" || pathname.startsWith("/icons/")) {
+    return NextResponse.next();
+  }
+
   if (authed(request)) return NextResponse.next();
 
   // 页面请求 -> 送去登录页。原路径记在 ?next= 里，登录后自动跳回去。

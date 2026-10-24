@@ -52,7 +52,6 @@ export default function MarketBreadth({ overview, loading, refreshing, phase, on
       <div className="panel-header">
         <div>
           <h2>市场宽度与情绪</h2>
-          <p>涨跌家数、涨跌分布与封板质量，用于判断指数涨跌的“真实度”</p>
         </div>
         <div className="flex items-center gap-2">
           <span className={`phase-chip ${phase === "trading" ? "live" : ""}`}>

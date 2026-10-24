@@ -365,10 +365,20 @@ export interface WatchPick {
   board_name?: string | null;
   board_change_pct?: number | null;
   board_streak?: number | null;
-  /** 板块指数收盘价高出自身 10 日线的百分比 */
+  /** 板块指数收盘价高出自身 10 日线的百分比（截至昨收） */
   board_gap_pct?: number | null;
-  /** 连续守住 10 日线的交易日数 */
+  /** 连续守住 10 日线的交易日数（截至昨收） */
   board_hold_days?: number | null;
+  board_ma10?: number | null;
+  // ---- 条件 ③ 的当日实时口径 ----
+  /** 板块当日实时涨跌幅（含盘中）；null 表示取不到实时数据 */
+  board_live_change_pct?: number | null;
+  /** 把当日实时涨跌并进 10 日均线后的站位（%）；负值表示已跌破 */
+  board_live_gap_pct?: number | null;
+  board_live_ma10?: number | null;
+  /** 当日盘中是否仍站在 10 日线上方；null 表示实时数据缺失 */
+  board_live_above?: boolean | null;
+  board_live_known?: boolean;
 }
 
 /** 兼容旧字段名：旧契约里这个类型叫 WatchStock（且含跌超组专用字段）。 */
@@ -402,10 +412,12 @@ export interface WatchFunnel {
   limit_up: number;
   /** 叠加条件 ②：三日内回调 ≤ 10% */
   pullback: number;
-  /** 再叠加条件 ③：板块不破 10 日线 = 最终 picks */
+  /** 再叠加条件 ③：板块不破 10 日线 = 最终 picks（截至昨收口径） */
   board_hold: number;
   /** 满足 ①② 但板块不达标（或取不到板块数据）而落选的数量 */
   no_board: number;
+  /** 截至昨收符合、但按当日实时涨跌板块已跌破 10 日线的数量 */
+  live_broken?: number;
 }
 
 export interface WatchPickGroup {
@@ -443,6 +455,8 @@ export interface WatchlistResult {
   scan: WatchScanMeta | null;
   /** 三条件交集结果 */
   picks: WatchPickGroup;
+  /** 截至昨收入选、但按当日实时涨跌板块已跌破 10 日线的个股 */
+  picks_live_broken?: WatchPickGroup;
   /** 板块参考：站上 10 日线的行业板块 */
   board_ref: WatchBoardGroup;
   funnel?: WatchFunnel | null;
@@ -459,4 +473,77 @@ export interface WatchlistStatus {
   generated_at: string;
   stale: boolean;
   scan: WatchScanMeta | null;
+}
+
+/* ------------------------------------------------------------------
+   用户自选（手动挑的票）
+   与上面的盘后扫描是两套东西：上面是全市场筛出来的，这里是用户自己加的。
+   ------------------------------------------------------------------ */
+
+/** 一只自选股 + 它当前的行情快照；行情取不到时 price/change_pct 为 null。 */
+export interface MyWatchItem {
+  code: string;
+  /** 加入自选时记下的名字（行情不通时也要能显示） */
+  name: string;
+  /** 行情源返回的名字，可能与加入时不同（改名、ST 摘帽） */
+  quote_name: string;
+  price: number | null;
+  change: number | null;
+  change_pct: number | null;
+  high: number | null;
+  low: number | null;
+  turnover_rate: number | null;
+  /** 成交额（元） */
+  amount: number | null;
+  /** 总市值（元） */
+  market_cap: number | null;
+  /** 行情时间戳 YYYYMMDDHHMMSS */
+  quote_time: string | null;
+  /** 这次是否真的取到了行情 */
+  quoted: boolean;
+}
+
+export interface MyWatchResponse {
+  items: MyWatchItem[];
+  as_of: string;
+  error: string | null;
+}
+
+/** 搜索联想结果。 */
+export interface StockSuggestItem {
+  code: string;
+  name: string;
+  pinyin: string;
+  /** 沪A / 深A / 京A */
+  market: string;
+  prefix: "sh" | "sz" | "bj";
+}
+
+/** 全市场清单里的一行（浏览式选股用，不含分时数据）。 */
+export interface UniverseStock {
+  code: string;
+  name: string;
+  price: number;
+  change: number;
+  change_pct: number;
+  /** 成交额（元） */
+  amount: number;
+  /** 换手率 % */
+  turnover_rate: number;
+  /** 总市值（元） */
+  market_cap: number;
+  /** 停牌或无成交 */
+  halted: boolean;
+}
+
+export type UniverseSort = "change" | "change_asc" | "amount" | "turnover" | "code";
+
+export interface UniverseResponse {
+  items: UniverseStock[];
+  total: number;
+  offset: number;
+  limit: number;
+  has_more: boolean;
+  as_of: string;
+  error: string | null;
 }

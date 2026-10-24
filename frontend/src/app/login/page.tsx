@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import ThemePicker from "@/components/layout/ThemePicker";
 
 // 登录 / 注册页（同一个页面两个模式）。
 //
@@ -149,6 +150,8 @@ export default function AuthPage() {
 
   return (
     <div className="auth">
+      {/* 登录页没有导航栏，主题切换器浮动在右下角 */}
+      <ThemePicker variant="floating" />
       <aside className="auth-brand">
         <div className="auth-brand-inner">
           <div className="auth-logo">

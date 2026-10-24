@@ -7,10 +7,8 @@ import { useNewsData } from "@/hooks/useNewsData";
 import { useMarketOverview } from "@/hooks/useMarketOverview";
 import IndexTicker from "@/components/dashboard/IndexTicker";
 import NewsFeed from "@/components/dashboard/NewsFeed";
-import GainersLosers from "@/components/dashboard/GainersLosers";
 import AiAnalysisPanel from "@/components/dashboard/AiAnalysisPanel";
-import MarketBreadth from "@/components/dashboard/MarketBreadth";
-import SectorMonitor from "@/components/dashboard/SectorMonitor";
+import MobileHub from "@/components/dashboard/MobileHub";
 import MastheadChart from "@/components/dashboard/MastheadChart";
 import { PHASE_LABEL, timeOnly } from "@/lib/market";
 
@@ -38,6 +36,16 @@ function BackendStatus() {
   );
 }
 
+/**
+ * 盘前简报页 —— 只回答一个问题：今天开盘前什么在驱动市场。
+ *
+ * 2026-10-24 瘦身：原来一页塞了 7 大块（快报/结论/宽度/板块/涨跌榜/
+ * 自选卡/数据源），手机上要滑六屏，臃肿。现在按决策阶段划分页面职责：
+ *   本页（盘前）  = 证据（快报）→ 结论（AI 研判 + 风险确认）；
+ *   /sectors（盘中）= 宽度、板块、资金流、涨跌榜；
+ *   /watchlist（盘后）= 自选与筛选。
+ * 页尾的 next-strip 负责把「盘中 / 盘后」两个去向递给读者。
+ */
 export default function DashboardPage() {
   const {
     rawNews,
@@ -110,10 +118,6 @@ export default function DashboardPage() {
             <h1>
               开盘前，先看清<em>什么在驱动市场</em>。
             </h1>
-            <p className="lede">
-              新闻、行情、宽度与板块强弱按决策顺序排列。AI 的每条结论都用已抓取的行情数据做过交叉验证，
-              不做无依据的预测。
-            </p>
           </div>
           <IndexTicker />
         </div>
@@ -129,11 +133,6 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="status-cell">
-            <div className="status-label">研判链路</div>
-            <div className="status-value">快照 → 板块强弱 → 新闻验证 → 风险确认</div>
-            <div className="status-meta">AI 只归纳已抓取的新闻与行情，不做无依据预测</div>
-          </div>
-          <div className="status-cell">
             <div className="status-label">最后更新</div>
             <div className="status-value num">{rawNews?.fetch_time || "等待拉取"}</div>
             <div className="status-meta">
@@ -144,15 +143,17 @@ export default function DashboardPage() {
         </div>
       </section>
 
+      {/* 移动端枢纽：涨跌宽度条 + 金刚区（≤820px 显示，桌面端 CSS 隐藏） */}
+      <MobileHub overview={overview} loading={marketLoading} />
+
       {/* ---------- 01 快报：原始证据先上屏 ---------- */}
-      <div className="section-head">
+      <div className="section-head zone-news" id="sec-news">
         <h2>
           盘前快报 · <em>先看原始证据</em>
         </h2>
         <span className="no">01 / 快报</span>
-        <span className="sub">新闻先落地，AI 研判随后补上</span>
       </div>
-      <div className="bento">
+      <div className="bento zone-news">
         <div className="b-12 bcell">
           <NewsFeed
             rawNews={rawNews}
@@ -165,15 +166,14 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* ---------- 02 结论 ---------- */}
-      <div className="section-head">
+      {/* ---------- 02 结论：AI 归纳 + 风险确认 ---------- */}
+      <div className="section-head zone-verdict" id="sec-verdict">
         <h2>
           研究结论 · <em>再看方向</em>
         </h2>
         <span className="no">02 / 结论</span>
-        <span className="sub">AI 归纳 + 市场数据交叉验证</span>
       </div>
-      <div className="bento">
+      <div className="bento zone-verdict">
         <div className="b-12 bcell">
           {notice && (
             <div className="alert-note" style={{ margin: "0 0 18px" }}>
@@ -181,118 +181,42 @@ export default function DashboardPage() {
             </div>
           )}
           <AiAnalysisPanel analysis={analysis} loading={analyzing} phase={phase} />
-        </div>
-      </div>
-
-      {/* ---------- 03 结构 ---------- */}
-      <div className="section-head">
-        <h2>
-          市场切面 · <em>涨跌的真实度</em>
-        </h2>
-        <span className="no">03 / 结构</span>
-        <span className="sub">宽度、情绪与板块强弱</span>
-      </div>
-      <div className="bento">
-        <div className="b-5 bcell">
-          <MarketBreadth
-            overview={overview}
-            loading={marketLoading}
-            refreshing={refreshing}
-            phase={marketPhase}
-            onRefresh={refresh}
-          />
-        </div>
-        <div className="b-7 bcell">
-          <SectorMonitor limit={12} />
-        </div>
-      </div>
-
-      {/* ---------- 04 盘面 ---------- */}
-      <div className="section-head">
-        <h2>
-          盘面与待核对 · <em>风险优先</em>
-        </h2>
-        <span className="no">04 / 盘面</span>
-        <span className="sub">不把「暂无风险」误读为「没有风险」</span>
-      </div>
-      <div className="bento">
-        <div className="b-7 bcell">
-          <GainersLosers />
-        </div>
-
-        <div className="b-5 bcell bcell-flush">
-          <div className="stack-cells">
-            <div>
-              <div className="cell-title">
-                自选 · 盘后筛选<span className="act">WATCHLIST</span>
-              </div>
-              <p className="empty-copy">
-                每日盘后全市场扫描：五日内涨停过、三日内跌超 10% 的个股，以及连续两天收涨的板块。
-              </p>
-              <div className="card-actions">
-                <Link href="/watchlist" className="primary-btn">
-                  打开自选
-                </Link>
-                <Link href="/sectors" className="ghost-btn">
-                  板块监测
-                </Link>
-              </div>
+          <div className="verdict-risk">
+            <div className="cell-title">
+              风险确认<span className="act">RISK</span>
             </div>
-
-            <div>
-              <div className="cell-title">
-                风险确认<span className="act">RISK</span>
+            {analysis?.risk_warnings?.length ? (
+              <ul className="risk-list">
+                {analysis.risk_warnings.slice(0, 5).map((risk, i) => (
+                  <li key={i}>{risk}</li>
+                ))}
+              </ul>
+            ) : (
+              <div className="empty-copy">
+                AI 生成后，这里会列出需要核对的风险。不把「暂无风险」误读为「没有风险」。
               </div>
-              {analysis?.risk_warnings?.length ? (
-                <ul className="risk-list bcell-flush">
-                  {analysis.risk_warnings.slice(0, 5).map((risk, i) => (
-                    <li key={i}>{risk}</li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="empty-copy">
-                  AI 生成后，这里会列出需要核对的风险。不把「暂无风险」误读为「没有风险」。
-                </div>
-              )}
-            </div>
-
-            <div>
-              <div className="cell-title">
-                数据源<span className="act">SOURCES</span>
-              </div>
-              {rawNews ? (
-                <ul className="source-list bcell-flush">
-                  {(
-                    [
-                      ["东财 7×24", rawNews.flash_news.length],
-                      ["经济日历", rawNews.economic_calendar.length],
-                      ["财联社", rawNews.cls_telegraph.length],
-                      ["A 股要闻", rawNews.main_news.length],
-                      ["央视新闻", rawNews.cctv_news.length],
-                    ] as [string, number][]
-                  ).map(([name, count]) => (
-                    <li key={name}>
-                      <span>{name}</span>
-                      <span className={count > 0 ? "source-ok" : "source-off"}>
-                        {count > 0 ? `${count} 条` : "无数据"}
-                      </span>
-                    </li>
-                  ))}
-                  {(overview?.sources ?? []).map((s) => (
-                    <li key={s.name}>
-                      <span>{s.name}</span>
-                      <span className={s.ok ? "source-ok" : "source-off"}>
-                        {s.ok ? s.detail : "不可用"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="empty-copy">等待建立快照</div>
-              )}
-            </div>
+            )}
           </div>
         </div>
+      </div>
+
+      {/* ---------- 去向：盘中 / 自选 / 盘后各有归处 ---------- */}
+      <div className="next-strip">
+        <Link href="/sectors" className="next-card">
+          <span className="next-k">盘中 · Intraday</span>
+          <b>板块监测与涨跌榜</b>
+          <span>市场宽度 · 板块资金流 · 个股涨跌榜</span>
+        </Link>
+        <Link href="/watchlist" className="next-card">
+          <span className="next-k">自选 · Watchlist</span>
+          <b>我的自选</b>
+          <span>自己的票，随时增删</span>
+        </Link>
+        <Link href="/screen" className="next-card">
+          <span className="next-k">盘后 · After-hours</span>
+          <b>三条件筛选</b>
+          <span>涨停 · 回调 · 板块守住 10 日线</span>
+        </Link>
       </div>
 
       {overview?.error && <p className="data-note data-warn">行情提示：{overview.error}</p>}
