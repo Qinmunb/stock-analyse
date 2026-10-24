@@ -55,6 +55,19 @@ export function db(): DatabaseSync {
       expires_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
+
+    -- 用户自选股。刻意不加外键：本机免登录访问时 user_id 是占位串 "local"，
+    -- 库里并没有这条用户记录，加了 REFERENCES 会直接插入失败。
+    -- 账号删除目前没有入口，真要做时在同一处显式清理这张表即可。
+    CREATE TABLE IF NOT EXISTS user_watchlist (
+      user_id    TEXT NOT NULL,
+      code       TEXT NOT NULL,
+      name       TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, code)
+    );
+    CREATE INDEX IF NOT EXISTS idx_watchlist_user ON user_watchlist(user_id, sort_order);
   `);
   _db = d;
   return _db;
