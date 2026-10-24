@@ -4,10 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { marketPhase, PHASE_LABEL } from "@/lib/market";
+import ThemePicker from "./ThemePicker";
 
 const NAV_ITEMS = [
   { href: "/", label: "盘前", en: "Briefing" },
   { href: "/watchlist", label: "自选", en: "Watchlist" },
+  { href: "/screen", label: "筛选", en: "Screen" },
   { href: "/sectors", label: "板块", en: "Sectors" },
 ];
 
@@ -81,6 +83,7 @@ export default function TopNav() {
             {live ? PHASE_LABEL.trading : "已收盘 / 待机"}
           </span>
           <span className="nav-clock">{now}</span>
+          <ThemePicker />
           <Link href="/sectors" className="nav-cta">
             盘中监测
           </Link>

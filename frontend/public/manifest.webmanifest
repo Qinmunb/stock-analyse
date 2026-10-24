@@ -1,0 +1,44 @@
+{
+  "name": "盘前作战台 · Pre-Market Terminal",
+  "short_name": "盘前",
+  "description": "A股盘前财经新闻聚合、AI研判、盘中板块监测与盘后自选筛选",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0a0b",
+  "theme_color": "#0a0a0b",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "我的自选",
+      "short_name": "自选",
+      "url": "/watchlist"
+    },
+    {
+      "name": "盘中板块监测",
+      "short_name": "板块",
+      "url": "/sectors"
+    }
+  ]
+}

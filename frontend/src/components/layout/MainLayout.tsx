@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import TopNav from "./TopNav";
 import QuoteTape from "./QuoteTape";
+import BottomNav from "./BottomNav";
 
 export default function MainLayout({ children }: { children: React.ReactNode }) {
   // 登录页不要行情跑马灯和导航：那时候还没通过密码，
@@ -22,6 +23,8 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
         </span>
         <span className="muted">数据仅供研究参考，不构成投资建议</span>
       </footer>
+      {/* 只在窄屏显示（CSS 控制），所以放在主导航之后也不影响桌面端阅读顺序 */}
+      <BottomNav />
     </div>
   );
 }
