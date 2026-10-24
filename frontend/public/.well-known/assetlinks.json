@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.qmapi.stock",
+    "sha256_cert_fingerprints": [
+      "EB:8D:F7:F8:41:33:C4:B2:D3:22:81:4F:24:29:D4:A6:BA:15:17:59:63:D0:D6:A5:12:BF:41:22:A0:95:47:61"
+    ]
+  }
+}]
