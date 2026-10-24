@@ -753,6 +753,9 @@ def _fetch_board_history(item: tuple[str, str], start_date: str, end_date: str) 
             "gap_pct": gap_pct,
             "hold_days": hold_days,
             "above_ma10": above,
+            # 完整收盘序列的尾部：把「今天」并进来重算 MA10 需要它。
+            # 只留够算一条均线的长度，避免整个 index 膨胀。
+            "recent_closes": [round(v, 4) for v in closes[-(BOARD_MA_DAYS - 1) :]],
         }
     except Exception:  # noqa: BLE001 - 单个板块失败不影响其他板块
         return None
@@ -781,8 +784,52 @@ def _fetch_streak_boards(trade_date: str, concept: bool = False) -> dict[str, An
     summary = _fetch_board_summary(concept=concept)
     for index, history in enumerate(histories):
         if history:
-            history["leader_name"] = (summary.get(history["name"]) or {}).get("leader_name") or ""
-            history["turnover"] = (summary.get(history["name"]) or {}).get("turnover")
+            snap = summary.get(history["name"]) or {}
+            history["leader_name"] = snap.get("leader_name") or ""
+            history["turnover"] = snap.get("turnover")
+            # 当日实时涨跌幅（板块快照给的，含盘中）。
+            # 板块指数的日线只到上一个交易日收盘，光看日线看不出今天在跌 ——
+            # 这就是「个股当日 -4.47%、板块站位却 +1.65%」的根源。
+            history["live_change_pct"] = snap.get("change_pct")
+
+    # ---- 把「今天」并进站位计算 ----
+    #
+    # 日线到昨天为止，所以上面算出的 gap_pct / hold_days 都是「昨日收盘」的口径。
+    # 盘中拿它跟个股的实时涨跌并排显示，会出现「个股 -4.47%、板块 +1.65%」这种
+    # 自相矛盾的一行 —— 板块今天其实在跌，只是日线里还没有今天这根。
+    #
+    # 做法：昨收 × (1 + 当日实时%) 推出今日价，再和前 9 个收盘拼成 10 根，
+    # 算出「今日 MA10」，得到 live_gap_pct。这比拿昨日 MA10 硬比准确：
+    # 昨日 MA10 里含着 10 天前那根，今天这根一旦并进去，最老的那根要被挤掉。
+    for history in histories:
+        if not history:
+            continue
+        live_pct = history.get("live_change_pct")
+        prev_close = history.get("close")
+        recent = history.get("recent_closes") or []
+        if live_pct is None or prev_close is None or prev_close <= 0 or not recent:
+            history["live_gap_pct"] = None
+            history["live_hold_days"] = None
+            history["above_ma10_live"] = None
+            continue
+        live_close = prev_close * (1.0 + live_pct / 100.0)
+        # recent 是最近 9 个收盘（含昨日），并进今日价正好 10 根
+        window = list(recent) + [live_close]
+        window = window[-BOARD_MA_DAYS:]
+        ma_today = sum(window) / len(window) if window else None
+        history["live_close"] = _round2(live_close)
+        if not ma_today or ma_today <= 0:
+            history["live_gap_pct"] = None
+            history["live_hold_days"] = None
+            history["above_ma10_live"] = None
+            continue
+        history["live_ma10"] = _round2(ma_today)
+        history["live_gap_pct"] = _round2((live_close / ma_today - 1.0) * 100.0)
+        above_today = live_close >= ma_today
+        # 今天也站在均线上，就在「昨天为止的连续天数」上 +1；掉下去就归零。
+        history["live_hold_days"] = (history.get("hold_days") or 0) + 1 if above_today else 0
+        # 条件 C 的实时口径：到昨天为止已连续站上 N 天，且今天没掉下去。
+        history["above_ma10_live"] = bool(history.get("above_ma10") and above_today)
 
     above = [h for h in histories if h and h.get("above_ma10")]
     streaks: list[dict[str, Any]] = []
@@ -794,6 +841,7 @@ def _fetch_streak_boards(trade_date: str, concept: bool = False) -> dict[str, An
             if change_1d is not None and change_2d is not None
             else None
         )
+        live = history.get("live_change_pct")
         streaks.append(
             {
                 "code": history["code"],
@@ -807,6 +855,10 @@ def _fetch_streak_boards(trade_date: str, concept: bool = False) -> dict[str, An
                 "close": history.get("close"),
                 "ma10": history.get("ma10"),
                 "gap_pct": history.get("gap_pct"),
+                # 当日实时涨跌与「把今天算进去之后」的站位，前端优先展示这两个
+                "live_change_pct": live,
+                "live_gap_pct": history.get("live_gap_pct"),
+                "live_hold_days": history.get("live_hold_days"),
                 "hold_days": history.get("hold_days") or 0,
                 "leader_name": history.get("leader_name") or "",
                 "turnover": history.get("turnover"),
@@ -817,11 +869,11 @@ def _fetch_streak_boards(trade_date: str, concept: bool = False) -> dict[str, An
             }
         )
 
-    # 站位最强的排前面：先看离 10 日线的距离，再看两日累计涨幅
+    # 站位最强的排前面：先看离 10 日线的距离（有实时数据就用实时的），再看两日累计涨幅
     streaks.sort(
         key=lambda row: (
-            row["gap_pct"] is None,
-            -(row["gap_pct"] or 0.0),
+            row["live_gap_pct"] is None and row["gap_pct"] is None,
+            -((row["live_gap_pct"] if row["live_gap_pct"] is not None else row["gap_pct"]) or 0.0),
             -(row["change_sum"] or 0.0),
             row["code"],
         )
@@ -1078,7 +1130,13 @@ def _empty_groups() -> dict[str, Any]:
     return {
         "picks": {
             "label": "同时满足三条件",
-            "hint": "五日内涨停 · 三日内回调不超过 10% · 所属板块不破 10 日线",
+            "hint": "五日内涨停 · 三日内回调不超过 10% · 所属板块不破 10 日线（截至昨收）",
+            "count": 0,
+            "items": [],
+        },
+        "picks_live_broken": {
+            "label": "板块盘中已破位",
+            "hint": "入选时板块站在 10 日线上方，但按当日实时涨跌已经跌到均线之下",
             "count": 0,
             "items": [],
         },
@@ -1097,8 +1155,11 @@ def _empty_funnel() -> dict[str, Any]:
         "universe": 0,        # 全市场样本
         "limit_up": 0,        # 五日内涨停
         "pullback": 0,        # 再叠加「三日内回调 ≤ 10%」
-        "board_hold": 0,      # 再叠加「板块不破 10 日线」= 最终 picks
+        "board_hold": 0,      # 再叠加「板块不破 10 日线」（截至昨收口径）
         "no_board": 0,        # 因板块映射缺失/板块数据缺失而未入选的数量
+        # 截至昨收符合条件、但按当日实时涨跌板块已跌破 10 日线的数量。
+        # 单独计数而不是并进 board_hold：盘后口径是正式定义，实时只是提醒。
+        "live_broken": 0,
     }
 
 
@@ -1217,11 +1278,19 @@ def _build_picks(
         passed_pullback += 1
 
         # ---- 条件 C ----
+        #
+        # 判定用「截至昨收」的口径：这是「盘后筛选」的正式定义，收盘数据不会像
+        # 盘中行情那样跳，同一天重跑结果稳定，也能被缓存复现。
+        # 但同时把「板块今天实时跌了多少、有没有因此破位」一路带出去：
+        # 盘中拿昨收口径的 +1.65% 去看一个今天跌 5% 的板块，会得出相反结论。
         board_name = stock_boards.get(code) or ""
         board = board_index.get(board_name) if board_name else None
         if not board or not board.get("above_ma10"):
             no_board += 1
             continue
+
+        live_gap = board.get("live_gap_pct")
+        live_above = board.get("above_ma10_live")
 
         picks.append(
             {
@@ -1242,19 +1311,28 @@ def _build_picks(
                 # 条件 B 明细
                 "change_3d": _round2(change_3d),
                 "change_5d": _round2(stat.get("change_5d")),
-                # 条件 C 明细
+                # 条件 C 明细：gap/hold 是「截至昨收」的正式口径
                 "board_code": board.get("code") or "",
                 "board_name": board.get("name") or board_name,
                 "board_change_pct": board.get("change_pct"),
                 "board_streak": board.get("streak") or 0,
                 "board_gap_pct": board.get("gap_pct"),
                 "board_hold_days": board.get("hold_days") or 0,
+                "board_ma10": board.get("ma10"),
+                # 板块当日实时涨跌，以及把它并进 10 日均线后的站位。
+                # live_above 为 False 表示「今天盘中已经跌破」，这类行要在界面上标出来。
+                "board_live_change_pct": board.get("live_change_pct"),
+                "board_live_gap_pct": live_gap,
+                "board_live_ma10": board.get("live_ma10"),
+                "board_live_above": live_above,
+                "board_live_known": live_above is not None,
             }
         )
 
     funnel["pullback"] = passed_pullback
     funnel["board_hold"] = len(picks)
     funnel["no_board"] = no_board
+    funnel["live_broken"] = sum(1 for p in picks if p.get("board_live_above") is False)
 
     # 排序：先看「刚涨停 + 板块最强」，即板块站位最高、涨停最近、回调最小
     picks.sort(
@@ -1288,9 +1366,17 @@ def _build_result(
     limit_up_items = _build_limit_up_items(pools, limit_up_dates, universe)
     picks, funnel = _build_picks(limit_up_items, klines, universe, stock_boards, board_index)
 
+    # 按「板块今天盘中是否已破位」把入选股分成两组：
+    # 右边那组不是被删除，而是单独挂出来提醒 —— 它们昨天收盘时确实符合三条件，
+    # 但今天所属板块已经跌到 10 日线下面了。直接静默丢掉会让用户以为原来的名单消失。
+    live_ok = [p for p in picks if p.get("board_live_above") is not False]
+    live_broken = [p for p in picks if p.get("board_live_above") is False]
+
     groups = _empty_groups()
-    groups["picks"]["count"] = len(picks)
-    groups["picks"]["items"] = picks
+    groups["picks"]["count"] = len(live_ok)
+    groups["picks"]["items"] = live_ok
+    groups["picks_live_broken"]["count"] = len(live_broken)
+    groups["picks_live_broken"]["items"] = live_broken
     groups["board_ref"]["count"] = len(boards)
     groups["board_ref"]["items"] = boards
     groups["board_ref"]["scanned"] = boards_scanned
