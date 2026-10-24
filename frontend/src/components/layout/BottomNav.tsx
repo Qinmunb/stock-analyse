@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Bookmark, NotebookPen, ScanSearch, TrendingUp, UserRound, X } from "lucide-react";
 import ThemePicker from "./ThemePicker";
+import { useInstallPrompt } from "@/hooks/useInstallPrompt";
 
 // 手机端底部主导航。
 //
@@ -34,6 +35,8 @@ interface Me {
 function MeSheet({ onClose }: { onClose: () => void }) {
   const [me, setMe] = useState<Me | null>(null);
   const [ok, setOk] = useState<boolean | null>(null);
+  const { canInstall, installed, ios, install } = useInstallPrompt();
+  const [installedDone, setInstalledDone] = useState(false);
 
   useEffect(() => {
     // 打开弹层时才查询账号与服务状态，平时不打这两个接口
@@ -102,6 +105,24 @@ function MeSheet({ onClose }: { onClose: () => void }) {
               <ThemePicker />
             </span>
           </div>
+          {canInstall && (
+            <div className="me-row">
+              <span className="me-label">应用</span>
+              <span className="me-value">
+                {ios ? (
+                  <small className="me-install-hint">Safari 分享 → 添加到主屏幕</small>
+                ) : (
+                  <button
+                    type="button"
+                    className="me-install"
+                    onClick={() => install().then((done) => done && setInstalledDone(true))}
+                  >
+                    {installedDone || installed ? "已安装 ✓" : "安装应用"}
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
         </div>
 
         <button type="button" className="me-out" onClick={signOut}>

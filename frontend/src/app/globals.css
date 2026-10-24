@@ -3984,6 +3984,16 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
     font-family: var(--mono); font-size: 14px; letter-spacing: .18em;
   }
   .me-out:active { background: rgba(var(--up-rgb), .12); }
+  /* 「安装应用」按钮与 iOS 引导文案 */
+  .me-install {
+    min-height: 38px; padding: 0 16px;
+    border: 1px solid var(--gold); background: transparent; color: var(--gold);
+    font-family: var(--mono); font-size: 13.5px; letter-spacing: .14em;
+  }
+  .me-install:active { background: rgba(var(--accent-rgb), .12); }
+  .me-install-hint {
+    font-family: var(--sans); font-size: 13.5px; color: var(--ink-faint);
+  }
   .me-foot {
     margin-top: 12px; text-align: center;
     font-family: var(--mono); font-size: 13.5px;
