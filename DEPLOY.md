@@ -176,6 +176,18 @@ cloudflared tunnel route dns relay stock.qmapi.xyz
 |---|---|
 | `StockMonitor.vbs` | 拉起 `stock-supervisor.cjs`（前后端守护） |
 | `TunnelWatchdog.vbs` | 拉起 `tunnel-watchdog.cjs`（隧道守护） |
+| `ResumeGuard.vbs` | 拉起 `resume-guard.cjs`（睡眠唤醒后兜底自愈） |
+
+三层守护的分工：
+
+- `stock-supervisor` 管进程级崩溃（uvicorn 崩了、next 崩了）
+- `tunnel-watchdog` 管隧道掉线
+- `resume-guard` 管**整机睡眠后进程没回来**这种前两者管不到的情况，
+  它从公网探测，缺什么补什么
+
+> 睡眠是这台机器上站点掉线的头号原因。日志里
+> `Microsoft-Windows-Kernel-Power` 的 506/507 事件（进入/退出待机）
+> 就是证据。如果发现站点又挂了，先查 `resume-guard.log` 有没有记录。
 
 ---
 
@@ -219,6 +231,19 @@ cd "C:\Users\dell\Desktop\股票监测\backend"
 
 ## 五、两个守护进程
 
+### resume-guard.cjs（兜底自愈）
+
+- **存在的理由：这台笔记本会频繁进入 Modern Standby（S0 低功耗待机）。**
+  日志显示一个下午就有四轮睡眠/唤醒。Windows 挂起进程后，
+  我们的 node 守护和 cloudflared 子进程经常不会回来，站点就静默下线，
+  直到有人发现。
+- 做法：每 60 秒请求**公网**地址（不是 localhost —— 客户能不能打开才是关键），
+  检查响应体里有没有 `1033`（Cloudflare 错误页也返回 200，只看状态码会误判）。
+- 连续 2 次失败才动手修复，避免网络抖动导致误触发。
+- 修复时逐个检查：前端端口、后端端口、两个守护进程，缺哪个补哪个。
+- 单实例：锁端口 `9352`。
+- 日志：`resume-guard.log`
+
 ### stock-supervisor.cjs（前后端）
 
 - 单实例：抢锁端口 `9350`，抢不到就退出，不会重复启动。
@@ -249,6 +274,7 @@ cd "C:\Users\dell\Desktop\股票监测\backend"
 | 桌面脚本一闪而过 | 窗口被关掉 | 脚本用 `wscript` 拉子进程，窗口关了也不影响服务 |
 | 注册不了 | `SITE_ALLOW_REGISTER` 被关 | 改回 `1` 并重启前端 |
 | 守护日志刷 `tunnel is DOWN` | 误判（已修） | 现在只在状态真正翻转时记录 |
+| 睡醒后站点整个没了 | 待机把进程挂起后没恢复 | `resume-guard.cjs` 会自动补齐；查 `resume-guard.log` |
 
 ### 快速诊断命令
 

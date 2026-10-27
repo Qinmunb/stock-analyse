@@ -333,10 +333,12 @@ export interface StockResult {
 // ---------- 自选（盘后全市场扫描） ----------
 
 /**
- * 入选个股：同时满足三个条件。
+ * 入选个股：同时满足四个条件（2026-10-25 口径）。
  *   ① 近 5 个交易日出现过涨停        -> days_since_limit_up / limit_up_date
  *   ② 近 3 个交易日累计回调 ≤ 10%    -> change_3d
- *   ③ 所属行业板块不跌破 10 日线      -> board_* 字段
+ *   ③ 近 3 日收盘不破当日 5 日均线   -> ma5_hold_3d
+ *   ④ 现价 ≤ 20 元                   -> price
+ *   板块字段仅作参考信息，不再是筛选条件。
  */
 export interface WatchPick {
   code: string;
@@ -360,7 +362,9 @@ export interface WatchPick {
   /** 近 3 个交易日累计涨跌幅，必须 ≥ -10 */
   change_3d?: number | null;
   change_5d?: number | null;
-  // ---- 条件 ③ ----
+  // ---- 条件 ③：近 3 日收盘都不破当日 5 日均线 ----
+  ma5_hold_3d?: boolean | null;
+  // ---- 板块参考（非筛选条件） ----
   board_code?: string | null;
   board_name?: string | null;
   board_change_pct?: number | null;
@@ -412,12 +416,16 @@ export interface WatchFunnel {
   limit_up: number;
   /** 叠加条件 ②：三日内回调 ≤ 10% */
   pullback: number;
-  /** 再叠加条件 ③：板块不破 10 日线 = 最终 picks（截至昨收口径） */
+  /** 方案一③：板块不破 10 日线 = 方案一最终 picks（截至昨收口径） */
   board_hold: number;
   /** 满足 ①② 但板块不达标（或取不到板块数据）而落选的数量 */
   no_board: number;
   /** 截至昨收符合、但按当日实时涨跌板块已跌破 10 日线的数量 */
   live_broken?: number;
+  /** 方案二③（2026-10-25）：近 3 日收盘不破 5 日线 */
+  ma5_hold: number;
+  /** 方案二④：现价 ≤ 20 元 = 方案二最终 picks */
+  price_cap: number;
 }
 
 export interface WatchPickGroup {
@@ -453,10 +461,12 @@ export interface WatchlistResult {
   from_cache: boolean;
   from_disk?: boolean;
   scan: WatchScanMeta | null;
-  /** 三条件交集结果 */
+  /** 方案一（三条件 · 板块口径）交集结果 */
   picks: WatchPickGroup;
   /** 截至昨收入选、但按当日实时涨跌板块已跌破 10 日线的个股 */
   picks_live_broken?: WatchPickGroup;
+  /** 方案二（2026-10-25 新增，四条件 · 均线低价口径）交集结果 */
+  picks_ma5?: WatchPickGroup;
   /** 板块参考：站上 10 日线的行业板块 */
   board_ref: WatchBoardGroup;
   funnel?: WatchFunnel | null;

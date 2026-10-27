@@ -125,7 +125,7 @@ POOL_WORKERS = 5
 BOARD_WORKERS = 6            # 与日 K 扫描并行，故意小于实测的 10，控制并发连接数
 
 TIMEOUT = 12.0
-KLINE_DATALEN = 6            # 只需要 6 根日 K：当日 + 前 5 日
+KLINE_DATALEN = 8            # 需要 8 根日 K：3 日涨跌幅 + 近 3 日各自的 5 日均线
 KLINE_TIMEOUT = 120.0        # 候选股日 K 扫描整体上限（实测 192 只 ≈ 9s）
 POOL_TIMEOUT = 30.0
 BOARD_TIMEOUT = 120.0        # 同花顺接口无内部超时，整体兜底
@@ -134,6 +134,13 @@ BOARD_LOOKBACK_DAYS = 45     # 取板块指数的回看自然日数（覆盖长�
 LIMIT_UP_LOOKBACK = 5        # 涨停回看交易日数
 DROP_LOOKBACK = 3            # 涨跌幅回看交易日数（相对 3 个交易日前收盘）
 DROP_LIMIT = -10.0           # 回调下限（%）：近 3 日累计跌幅不得超过 10%，即 change_3d >= -10
+
+# 条件 C（2026-10-25 改）：个股近 3 个交易日收盘都不跌破当日 5 日均线
+STOCK_MA_DAYS = 5            # 个股均线周期
+STOCK_MA_HOLD_DAYS = 3       # 需要连续站上的交易日数
+# 条件 D（2026-10-25 新增）：低价股口径
+PRICE_CAP = 20.0             # 现价不超过 20 元
+
 STREAK_DAYS = 2              # 板块连续收涨天数（board_ref 展示用）
 
 # 条件 C：板块不跌破 10 日线
@@ -568,10 +575,25 @@ def _fetch_kline_stats(symbol: str) -> dict[str, Any] | None:
 
     change_3d = (closes[-1] / closes[-4] - 1.0) * 100.0
     change_5d = (closes[-1] / closes[-6] - 1.0) * 100.0 if len(closes) >= 6 and closes[-6] else None
+
+    # 条件 C（2026-10-25）：最近 3 个交易日的收盘价都 ≥ 各自当日的 5 日均线。
+    # MA5 从第 5 根起才有，近 3 日各自的 MA5 共需 7 根；不足时置 None，
+    # 调用方按「缺数据不入选」处理。
+    ma5_hold_3d: bool | None = None
+    if len(closes) >= STOCK_MA_DAYS + STOCK_MA_HOLD_DAYS - 1:
+        window = STOCK_MA_DAYS
+        ma5_series = [
+            sum(closes[i - window + 1 : i + 1]) / window
+            for i in range(len(closes) - 1, len(closes) - 1 - STOCK_MA_HOLD_DAYS, -1)
+        ]
+        recent_closes = closes[len(closes) - 1 : len(closes) - 1 - STOCK_MA_HOLD_DAYS : -1]
+        ma5_hold_3d = all(c >= m for c, m in zip(recent_closes, ma5_series))
+
     return {
         "change_3d": _round2(change_3d),
         "change_5d": _round2(change_5d),
         "close": _round2(closes[-1]),
+        "ma5_hold_3d": ma5_hold_3d,
     }
 
 
@@ -1129,7 +1151,7 @@ def _empty_groups() -> dict[str, Any]:
     """清单空壳：前端直接读 .items，因此永不为 null。"""
     return {
         "picks": {
-            "label": "同时满足三条件",
+            "label": "三条件 · 板块口径",
             "hint": "五日内涨停 · 三日内回调不超过 10% · 所属板块不破 10 日线（截至昨收）",
             "count": 0,
             "items": [],
@@ -1137,6 +1159,12 @@ def _empty_groups() -> dict[str, Any]:
         "picks_live_broken": {
             "label": "板块盘中已破位",
             "hint": "入选时板块站在 10 日线上方，但按当日实时涨跌已经跌到均线之下",
+            "count": 0,
+            "items": [],
+        },
+        "picks_ma5": {
+            "label": "四条件 · 均线低价口径",
+            "hint": "五日内涨停 · 三日内回调 ≤10% · 近 3 日不破 5 日线 · 现价 ≤20 元",
             "count": 0,
             "items": [],
         },
@@ -1150,16 +1178,19 @@ def _empty_groups() -> dict[str, Any]:
 
 
 def _empty_funnel() -> dict[str, Any]:
-    """三条件的收敛漏斗：每一步剩下多少只，让筛选结果可解释。"""
+    """两套筛选的收敛漏斗：每一步剩下多少只，让筛选结果可解释。"""
     return {
+        # 方案一（原有三条件，板块口径）
         "universe": 0,        # 全市场样本
-        "limit_up": 0,        # 五日内涨停
-        "pullback": 0,        # 再叠加「三日内回调 ≤ 10%」
-        "board_hold": 0,      # 再叠加「板块不破 10 日线」（截至昨收口径）
+        "limit_up": 0,        # ① 五日内涨停
+        "pullback": 0,        # ② 再叠加「三日内回调 ≤ 10%」
+        "board_hold": 0,      # ③ 再叠加「板块不破 10 日线」（截至昨收口径）= 最终
         "no_board": 0,        # 因板块映射缺失/板块数据缺失而未入选的数量
         # 截至昨收符合条件、但按当日实时涨跌板块已跌破 10 日线的数量。
-        # 单独计数而不是并进 board_hold：盘后口径是正式定义，实时只是提醒。
         "live_broken": 0,
+        # 方案二（2026-10-25 新增四条件，均线低价口径）
+        "ma5_hold": 0,        # ③ 近 3 日收盘不破 5 日线
+        "price_cap": 0,       # ④ 现价 ≤ 20 元 = 最终
     }
 
 
@@ -1241,6 +1272,55 @@ def _build_limit_up_items(
     return items
 
 
+def _make_pick_row(
+    row: dict[str, Any],
+    stat: dict[str, Any],
+    change_3d: float,
+    board: dict[str, Any],
+    board_name: str,
+    price: float | None,
+) -> dict[str, Any]:
+    """picks 行的公共拼装：两套筛选共用一套字段结构。"""
+    live_gap = board.get("live_gap_pct")
+    live_above = board.get("above_ma10_live")
+    return {
+        "code": row["code"],
+        "name": row.get("name") or "",
+        "price": _round2(price) if price is not None else None,
+        "change_pct": row.get("change_pct"),
+        "turnover_rate": row.get("turnover_rate"),
+        "market_cap": row.get("market_cap"),
+        "main_inflow": None,
+        # 条件 A 明细
+        "days_since_limit_up": row.get("days_since_limit_up"),
+        "limit_up_date": row.get("limit_up_date"),
+        "limit_up_pct": row.get("limit_up_pct"),
+        "streak": row.get("streak"),
+        "limit_up_count": row.get("limit_up_count"),
+        "limit_up_days": row.get("limit_up_days"),
+        # 条件 B 明细
+        "change_3d": _round2(change_3d),
+        "change_5d": _round2(stat.get("change_5d")),
+        # 均线参考（方案二的③；方案一的行里作附加参考）
+        "ma5_hold_3d": stat.get("ma5_hold_3d"),
+        # 板块明细：gap/hold 是「截至昨收」的正式口径
+        "board_code": board.get("code") or "",
+        "board_name": board.get("name") or board_name,
+        "board_change_pct": board.get("change_pct"),
+        "board_streak": board.get("streak") or 0,
+        "board_gap_pct": board.get("gap_pct"),
+        "board_hold_days": board.get("hold_days") or 0,
+        "board_ma10": board.get("ma10"),
+        # 板块当日实时涨跌，以及把它并进 10 日均线后的站位。
+        # live_above 为 False 表示「今天盘中已经跌破」，这类行要在界面上标出来。
+        "board_live_change_pct": board.get("live_change_pct"),
+        "board_live_gap_pct": live_gap,
+        "board_live_ma10": board.get("live_ma10"),
+        "board_live_above": live_above,
+        "board_live_known": live_above is not None,
+    }
+
+
 def _build_picks(
     limit_up_items: list[dict[str, Any]],
     klines: dict[str, dict[str, Any]],
@@ -1249,7 +1329,7 @@ def _build_picks(
     board_index: dict[str, dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """
-    三条件取交集，返回 (picks, funnel)。
+    方案一（原有三条件，板块口径），返回 (picks, funnel)。
 
       A  在 limit_up_items 里（五日内涨停过）
       B  klines[code].change_3d >= DROP_LIMIT（近 3 日回调不超过 10%）
@@ -1289,45 +1369,7 @@ def _build_picks(
             no_board += 1
             continue
 
-        live_gap = board.get("live_gap_pct")
-        live_above = board.get("above_ma10_live")
-
-        picks.append(
-            {
-                "code": code,
-                "name": row.get("name") or "",
-                "price": row.get("price"),
-                "change_pct": row.get("change_pct"),
-                "turnover_rate": row.get("turnover_rate"),
-                "market_cap": row.get("market_cap"),
-                "main_inflow": None,
-                # 条件 A 明细
-                "days_since_limit_up": row.get("days_since_limit_up"),
-                "limit_up_date": row.get("limit_up_date"),
-                "limit_up_pct": row.get("limit_up_pct"),
-                "streak": row.get("streak"),
-                "limit_up_count": row.get("limit_up_count"),
-                "limit_up_days": row.get("limit_up_days"),
-                # 条件 B 明细
-                "change_3d": _round2(change_3d),
-                "change_5d": _round2(stat.get("change_5d")),
-                # 条件 C 明细：gap/hold 是「截至昨收」的正式口径
-                "board_code": board.get("code") or "",
-                "board_name": board.get("name") or board_name,
-                "board_change_pct": board.get("change_pct"),
-                "board_streak": board.get("streak") or 0,
-                "board_gap_pct": board.get("gap_pct"),
-                "board_hold_days": board.get("hold_days") or 0,
-                "board_ma10": board.get("ma10"),
-                # 板块当日实时涨跌，以及把它并进 10 日均线后的站位。
-                # live_above 为 False 表示「今天盘中已经跌破」，这类行要在界面上标出来。
-                "board_live_change_pct": board.get("live_change_pct"),
-                "board_live_gap_pct": live_gap,
-                "board_live_ma10": board.get("live_ma10"),
-                "board_live_above": live_above,
-                "board_live_known": live_above is not None,
-            }
-        )
+        picks.append(_make_pick_row(row, stat, change_3d, board, board_name, row.get("price")))
 
     funnel["pullback"] = passed_pullback
     funnel["board_hold"] = len(picks)
@@ -1336,14 +1378,69 @@ def _build_picks(
 
     # 排序：先看「刚涨停 + 板块最强」，即板块站位最高、涨停最近、回调最小
     picks.sort(
-        key=lambda row: (
-            -(row.get("board_gap_pct") or 0.0),
-            row.get("days_since_limit_up") or 0,
-            -(row.get("change_3d") or 0.0),
-            row["code"],
+        key=lambda r: (
+            -(r.get("board_gap_pct") or 0.0),
+            r.get("days_since_limit_up") or 0,
+            -(r.get("change_3d") or 0.0),
+            r["code"],
         )
     )
     return picks, funnel
+
+
+def _build_picks_ma5(
+    limit_up_items: list[dict[str, Any]],
+    klines: dict[str, dict[str, Any]],
+    funnel: dict[str, Any],
+    stock_boards: dict[str, str],
+    board_index: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    方案二（2026-10-25 新增四条件，均线低价口径）。
+
+      A  五日内涨停过（与方案一共用条件①）
+      B  近 3 日累计回调 ≤ 10%（共用条件②）
+      C  近 3 个交易日收盘都 ≥ 各自当日 5 日均线（个股自身均线，不涉板块）
+      D  现价 ≤ 20 元
+
+    板块信息不作门槛，仅随行带出参考。缺日 K / 缺价格一律不入选。
+    """
+    picks: list[dict[str, Any]] = []
+    passed_ma5 = 0
+
+    for row in limit_up_items:
+        code = row["code"]
+        stat = klines.get(code) or {}
+        change_3d = stat.get("change_3d")
+        # ---- 条件 B（共用） ----
+        if change_3d is None or change_3d < DROP_LIMIT:
+            continue
+
+        # ---- 条件 C：近 3 日收盘不破当日 5 日线 ----
+        if stat.get("ma5_hold_3d") is not True:
+            continue
+        passed_ma5 += 1
+
+        # ---- 条件 D：现价不超过 20 元（实时价缺则退昨收；都没有不入选） ----
+        price = row.get("price") or stat.get("close")
+        if price is None or price > PRICE_CAP:
+            continue
+
+        board_name = stock_boards.get(code) or ""
+        board = board_index.get(board_name) if board_name else {}
+        picks.append(_make_pick_row(row, stat, change_3d, board or {}, board_name, price))
+
+    funnel["ma5_hold"] = passed_ma5
+    funnel["price_cap"] = len(picks)
+    picks.sort(
+        key=lambda r: (
+            r.get("days_since_limit_up") or 0,
+            -(r.get("change_3d") or 0.0),
+            r.get("price") or 0.0,
+            r["code"],
+        )
+    )
+    return picks
 
 
 def _build_result(
@@ -1365,8 +1462,9 @@ def _build_result(
     """把各数据源的原始结果组装成前端契约结构。"""
     limit_up_items = _build_limit_up_items(pools, limit_up_dates, universe)
     picks, funnel = _build_picks(limit_up_items, klines, universe, stock_boards, board_index)
+    picks_ma5 = _build_picks_ma5(limit_up_items, klines, funnel, stock_boards, board_index)
 
-    # 按「板块今天盘中是否已破位」把入选股分成两组：
+    # 方案一按「板块今天盘中是否已破位」把入选股分成两组：
     # 右边那组不是被删除，而是单独挂出来提醒 —— 它们昨天收盘时确实符合三条件，
     # 但今天所属板块已经跌到 10 日线下面了。直接静默丢掉会让用户以为原来的名单消失。
     live_ok = [p for p in picks if p.get("board_live_above") is not False]
@@ -1377,6 +1475,8 @@ def _build_result(
     groups["picks"]["items"] = live_ok
     groups["picks_live_broken"]["count"] = len(live_broken)
     groups["picks_live_broken"]["items"] = live_broken
+    groups["picks_ma5"]["count"] = len(picks_ma5)
+    groups["picks_ma5"]["items"] = picks_ma5
     groups["board_ref"]["count"] = len(boards)
     groups["board_ref"]["items"] = boards
     groups["board_ref"]["scanned"] = boards_scanned

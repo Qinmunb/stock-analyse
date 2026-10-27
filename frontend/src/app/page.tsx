@@ -214,8 +214,8 @@ export default function DashboardPage() {
         </Link>
         <Link href="/screen" className="next-card">
           <span className="next-k">盘后 · After-hours</span>
-          <b>三条件筛选</b>
-          <span>涨停 · 回调 · 板块守住 10 日线</span>
+          <b>四条件筛选</b>
+          <span>涨停 · 回调 · 5 日线 · 现价≤20</span>
         </Link>
       </div>
 

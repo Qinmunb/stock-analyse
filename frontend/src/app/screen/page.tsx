@@ -15,29 +15,9 @@ import type { WatchBoard, WatchPick, WatchlistResult } from "@/types";
  * 自选页只留「我的票」。默认主题晨樱粉（盘后=傍晚）。
  */
 
-/* ---------- 条件漏斗 ---------- */
+/* ---------- 条件漏斗（两套方案共用一个组件） ---------- */
 
-function Funnel({ data }: { data: WatchlistResult }) {
-  const f = data.funnel;
-  if (!f) return null;
-
-  const steps = [
-    { key: "universe", label: "全市场", value: f.universe, note: "沪深 A 股（含 ST/停牌）" },
-    { key: "limit_up", label: "① 五日内涨停", value: f.limit_up, note: "近 5 个交易日出现过涨停" },
-    {
-      key: "pullback",
-      label: "② 三日内回调 ≤ 10%",
-      value: f.pullback,
-      note: "近 3 个交易日累计跌幅不超过 10%",
-    },
-    {
-      key: "board_hold",
-      label: "③ 板块不破 10 日线",
-      value: f.board_hold,
-      note: "所属行业板块连续 3 日收在 10 日线上方",
-    },
-  ];
-
+function Funnel({ steps, noBoard = 0 }: { steps: { key: string; label: string; value: number; note: string }[]; noBoard?: number }) {
   return (
     <div className="watch-funnel">
       <div className="funnel-steps">
@@ -50,10 +30,10 @@ function Funnel({ data }: { data: WatchlistResult }) {
           </div>
         ))}
       </div>
-      {f.no_board > 0 && (
+      {noBoard > 0 && (
         <p className="funnel-foot">
-          另有 <b>{f.no_board}</b> 只已满足条件 ①②，但所属板块站不上 10 日线（或取不到板块数据）而落选。
-          三条件为「同时满足」，缺一不可。
+          另有 <b>{noBoard}</b> 只已满足条件 ①②，但所属板块站不上 10 日线（或取不到板块数据）而落选方案一。
+          两套口径均为「同时满足」，缺一不可。
         </p>
       )}
     </div>
@@ -76,7 +56,7 @@ function PickTable({
       <div className="empty-block">
         <p className="empty-copy">
           {emptyHint ||
-            "本次扫描没有同时满足三个条件的个股。这不是故障——三个条件取交集后本就所剩不多。"}
+            "本次扫描没有同时满足该方案全部条件的个股。这不是故障——多条件取交集后本就所剩不多。"}
         </p>
       </div>
     );
@@ -92,7 +72,7 @@ function PickTable({
             <th className="ta-r">当日</th>
             <th className="ta-r">① 涨停</th>
             <th className="ta-r">② 3 日</th>
-            <th className="ta-r">③ 所属板块</th>
+            <th className="ta-r">所属板块</th>
             <th className="ta-r">{live ? "板块当日" : "板块站位"}</th>
             <th className="ta-r">换手</th>
             <th className="ta-r">市值</th>
@@ -127,7 +107,7 @@ function PickTable({
               <td className={`num ta-r ${tone(s.change_3d)}`} data-label="② 3 日">
                 {fmtPct(s.change_3d)}
               </td>
-              <td className="ta-r" data-label="③ 所属板块">
+              <td className="ta-r" data-label="所属板块">
                 <div className="stock-cell">
                   <b>{s.board_name || "—"}</b>
                   <small>{s.board_code || ""}</small>
@@ -246,6 +226,7 @@ export default function ScreenPage() {
   const { data, status, loading, error, scan, reload } = useWatchlist();
 
   const picks = data?.picks;
+  const picksMa5 = data?.picks_ma5;
   const boards = data?.board_ref;
 
   return (
@@ -322,7 +303,7 @@ export default function ScreenPage() {
       {data && (
         <>
           <p className="watch-intro">
-            三条件「与」筛选：5 日内涨停 · 3 日累计回调 ≤10% · 所属板块不破 10 日线。
+            两套口径并存：①三条件 = 涨停 + 回调≤10% + 板块不破 10 日线；②四条件 = 涨停 + 回调≤10% + 3 日不破 5 日线 + 现价≤20 元。
           </p>
 
           <div className="watch-layout">
@@ -331,7 +312,7 @@ export default function ScreenPage() {
                 <div>
                   <div className="lbl">筛选结果</div>
                   <h2>
-                    同时满足三条件 <em>{picks?.count ?? 0}</em> 只
+                    三条件（板块口径）<em>{picks?.count ?? 0}</em> 只
                   </h2>
                 </div>
                 <span className="cnt">{picks?.count ?? 0}</span>
@@ -340,13 +321,18 @@ export default function ScreenPage() {
                 </div>
               </div>
 
-              <Funnel data={data} />
+              <Funnel steps={[
+                    { key: "universe", label: "全市场", value: data.funnel?.universe ?? 0, note: "沪深 A 股" },
+                    { key: "limit_up", label: "① 五日内涨停", value: data.funnel?.limit_up ?? 0, note: "近 5 个交易日出现过涨停" },
+                    { key: "pullback", label: "② 三日回调 ≤ 10%", value: data.funnel?.pullback ?? 0, note: "累计跌幅不超过 10%" },
+                    { key: "board_hold", label: "③ 板块不破 10 日线", value: data.funnel?.board_hold ?? 0, note: "所属板块连续 3 日收在 10 日线上方" },
+                  ]} noBoard={data.funnel?.no_board ?? 0} />
 
               <div className="watch-rule">
                 <span>
-                  <b>筛选口径</b> · ① 涨停：东财涨停池判定，收盘价触板即计入；
-                  ② 回调：近 3 个交易日累计涨跌幅 ≥ −10%（强势整理，不是破位）；
-                  ③ 板块：行业板块指数最近 3 个交易日收盘都在自身 10 日线上方。
+                  <b>两套口径</b> · 方案一（三条件）：涨停 + 回调 + 所属板块不破 10 日线；
+                  方案二（四条件）：涨停 + 回调 + 近 3 日收盘不破当日 5 日均线 + 现价 ≤ 20 元。
+                  ① 涨停按东财涨停池判定；② 回调 = 近 3 日累计涨跌幅 ≥ −10%。
                   ST 与停牌股按原样保留，不做剔除。条件缺失数据一律「不入选」而不是放行。
                 </span>
               </div>
@@ -366,6 +352,23 @@ export default function ScreenPage() {
                       : undefined
                   }
                 />
+              </div>
+
+              {/* 方案二（2026-10-25 新增）：四条件 · 均线低价口径 */}
+              <div className="watch-group">
+                <div className="watch-group-head">
+                  <span className="dot" />
+                  <span className="g-name">{picksMa5?.label || "四条件 · 均线低价口径"}</span>
+                  <span className="g-hint">{picksMa5?.hint || "涨停 + 回调 + 3 日不破 5 日线 + 现价 ≤20 元"}</span>
+                  <span className="g-cnt">{picksMa5?.count ?? 0}</span>
+                </div>
+                <Funnel steps={[
+                  { key: "m1", label: "① 五日内涨停", value: data.funnel?.limit_up ?? 0, note: "与方案一共用" },
+                  { key: "m2", label: "② 三日回调 ≤ 10%", value: data.funnel?.pullback ?? 0, note: "与方案一共用" },
+                  { key: "m3", label: "③ 三日不破 5 日线", value: data.funnel?.ma5_hold ?? 0, note: "收盘都 ≥ 当日 5 日均线" },
+                  { key: "m4", label: "④ 现价 ≤ 20 元", value: data.funnel?.price_cap ?? 0, note: "低价股口径" },
+                ]} />
+                <PickTable items={picksMa5?.items || []} />
               </div>
 
               {/* 板块当日已破位的那批：不删，单独挂出来提醒。

@@ -10,7 +10,7 @@ function emptyResult(error: string) {
     from_cache: false,
     scan: null,
     picks: {
-      label: "同时满足三条件",
+      label: "同时满足四条件",
       hint: "五日内涨停 · 三日内回调不超过 10% · 所属板块不破 10 日线",
       count: 0,
       items: [],
