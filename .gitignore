@@ -8,3 +8,6 @@ _backup_stockapp_*/
 .idea/
 tsconfig.tsbuildinfo
 *.log
+
+# React Native project (for APK build) - separate git repo, not part of this one
+mobile/
