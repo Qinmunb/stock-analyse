@@ -40,9 +40,17 @@ async def market_overview(include_breadth: bool = True):
         try:
             context = market_service.build_market_context(include_breadth=include_breadth)
         except Exception as exc:  # noqa: BLE001
-            return {"as_of": "", "sources": [], "error": f"市场数据获取失败: {exc}"}
+            return {
+                "as_of": "",
+                "degraded": True,
+                "missing_fields": [],
+                "sources": [],
+                "error": f"市场数据获取失败: {exc}",
+            }
         return {
             "as_of": context.get("as_of", ""),
+            "degraded": bool(context.get("degraded")),
+            "missing_fields": context.get("missing_fields") or [],
             "indices": context.get("indices") or [],
             "breadth": context.get("breadth"),
             "emotion": context.get("emotion"),

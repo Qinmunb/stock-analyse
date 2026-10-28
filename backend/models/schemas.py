@@ -84,11 +84,13 @@ class NewsAnalyzeResponse(BaseModel):
 class IndexQuoteOut(BaseModel):
     code: str
     name: str
-    price: float = 0
-    prev_close: float = 0
-    open: float = 0
-    change: float = 0
-    change_pct: float = 0
+    # 行情展示字段必须区分「真实 0」与「上游没给」：前者是平盘/零成交，
+    # 后者是数据缺失。用 None 表达缺失，前端才能显示为「—」而不是 0。
+    price: Optional[float] = None
+    prev_close: Optional[float] = None
+    open: Optional[float] = None
+    change: Optional[float] = None
+    change_pct: Optional[float] = None
     high: Optional[float] = None
     low: Optional[float] = None
     volume: Optional[float] = None
@@ -103,7 +105,7 @@ class SectorBoard(BaseModel):
     code: str
     name: str
     board_type: str = "industry"
-    change_pct: float = 0
+    change_pct: Optional[float] = None
     change: Optional[float] = None
     index_value: Optional[float] = None
     turnover: Optional[float] = None
@@ -142,8 +144,8 @@ class SectorListResponse(BaseModel):
 class BoardStock(BaseModel):
     code: str
     name: str
-    price: float = 0
-    change_pct: float = 0
+    price: Optional[float] = None
+    change_pct: Optional[float] = None
     turnover_rate: Optional[float] = None
     market_cap: Optional[float] = None
     main_inflow: Optional[float] = None
@@ -165,6 +167,10 @@ class SourceStatus(BaseModel):
 
 class MarketOverviewResponse(BaseModel):
     as_of: str = ""
+    # 每个行情对象都带 source；顶层再汇总失败源和缺失字段，
+    # 便于前端把“降级/缺字段”显式展示给用户。
+    degraded: bool = False
+    missing_fields: list[str] = []
     indices: list[IndexQuoteOut] = []
     breadth: Optional[dict] = None
     emotion: Optional[dict] = None

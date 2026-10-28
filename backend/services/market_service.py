@@ -123,7 +123,11 @@ MAX_MARKET_CHARS = 4200
 # ============================================================
 
 def _to_float(value: Any) -> float:
-    """把东方财富的数值或 '-' 统一成 float。"""
+    """把东方财富的数值或 '-' 统一成 float。
+
+    仅用于“确实有默认语义”的计数/排序场景。行情展示字段请用 _opt_float，
+    否则上游缺失会被误读成真实的 0。
+    """
     if isinstance(value, (int, float)):
         return float(value)
     try:
@@ -145,6 +149,12 @@ def _opt_float(value: Any) -> float | None:
         return float(text)
     except (TypeError, ValueError):
         return None
+
+
+def _opt_int(value: Any) -> int | None:
+    """保留「无数据」语义的整数解析：'-' / None -> None。"""
+    parsed = _opt_float(value)
+    return int(parsed) if parsed is not None else None
 
 
 def _fmt_epoch_cn(ts: Any) -> str:
@@ -284,17 +294,17 @@ def _parse_tencent_indices(text: str) -> list[dict[str, Any]]:
         if len(fields) < 10:
             continue
 
-        price = _to_float(fields[3])
-        prev_close = _to_float(fields[4])
-        open_price = _to_float(fields[5])
+        price = _opt_float(fields[3])
+        prev_close = _opt_float(fields[4])
+        open_price = _opt_float(fields[5])
 
         stamp_idx = next(
             (i for i, f in enumerate(fields) if re.fullmatch(r"\d{14}", f.strip())),
             None,
         )
         if stamp_idx is not None:
-            change = _to_float(fields[stamp_idx + 1]) if len(fields) > stamp_idx + 1 else 0.0
-            change_pct = _to_float(fields[stamp_idx + 2]) if len(fields) > stamp_idx + 2 else 0.0
+            change = _opt_float(fields[stamp_idx + 1]) if len(fields) > stamp_idx + 1 else None
+            change_pct = _opt_float(fields[stamp_idx + 2]) if len(fields) > stamp_idx + 2 else None
             high = _opt_float(fields[stamp_idx + 3]) if len(fields) > stamp_idx + 3 else None
             low = _opt_float(fields[stamp_idx + 4]) if len(fields) > stamp_idx + 4 else None
             volume = _opt_float(fields[stamp_idx + 6]) if len(fields) > stamp_idx + 6 else None
@@ -306,15 +316,15 @@ def _parse_tencent_indices(text: str) -> list[dict[str, Any]]:
                 f"{raw_stamp[8:10]}:{raw_stamp[10:12]}:{raw_stamp[12:14]}"
             )
         else:
-            change = _to_float(fields[31]) if len(fields) > 32 else price - prev_close
-            change_pct = _to_float(fields[32]) if len(fields) > 32 else 0.0
+            change = _opt_float(fields[31]) if len(fields) > 32 else None
+            change_pct = _opt_float(fields[32]) if len(fields) > 32 else None
             high = low = volume = amount_wan = turnover_rate = None
             as_of = ""
 
         # 涨跌幅缺失时用价格反推，避免把昨收当涨跌额
-        if not change_pct and prev_close:
+        if change_pct is None and price is not None and prev_close:
             change_pct = round((price - prev_close) / prev_close * 100, 2)
-        if not change and prev_close:
+        if change is None and price is not None and prev_close:
             change = round(price - prev_close, 2)
 
         results.append(
@@ -361,25 +371,27 @@ def fetch_indices() -> list[dict[str, Any]]:
 # ============================================================
 
 def _normalize_board(row: dict[str, Any], board_type: str) -> dict[str, Any]:
-    up_count = int(_to_float(row.get("f104")))
-    down_count = int(_to_float(row.get("f105")))
-    flat_count = int(_to_float(row.get("f106")))
+    up_count = _opt_int(row.get("f104"))
+    down_count = _opt_int(row.get("f105"))
+    flat_count = _opt_int(row.get("f106"))
+    member_count = _opt_int(row.get("f207"))  # 由新浪字段覆盖时也会再赋值
     return {
         "code": str(row.get("f12") or ""),
         "name": str(row.get("f14") or ""),
         "board_type": board_type,
-        "change_pct": _to_float(row.get("f3")),
-        "change": _to_float(row.get("f4")),
-        "index_value": _to_float(row.get("f2")),
-        "turnover": _to_float(row.get("f6")),
-        "turnover_rate": _to_float(row.get("f8")),
-        "market_cap": _to_float(row.get("f20")),
+        "change_pct": _opt_float(row.get("f3")),
+        "change": _opt_float(row.get("f4")),
+        "index_value": _opt_float(row.get("f2")),
+        "turnover": _opt_float(row.get("f6")),
+        "turnover_rate": _opt_float(row.get("f8")),
+        "market_cap": _opt_float(row.get("f20")),
         "main_inflow": _opt_float(row.get("f62")),
         "huge_inflow": _opt_float(row.get("f66")),
         "huge_inflow_pct": _opt_float(row.get("f69")),
         "up_count": up_count,
         "down_count": down_count,
         "flat_count": flat_count,
+        "member_count": member_count,
         "leader_name": str(row.get("f128") or ""),
         "leader_code": str(row.get("f140") or ""),
         "leader_change_pct": _opt_float(row.get("f136")),
@@ -419,10 +431,10 @@ def _sina_boards(board_type: str) -> list[dict[str, Any]]:
                 "code": str(key),
                 "name": parts[1],
                 "board_type": board_type,
-                "change_pct": _to_float(parts[5]),
-                "change": _to_float(parts[4]),
-                "index_value": _to_float(parts[3]),
-                "turnover": _to_float(parts[7]),
+                "change_pct": _opt_float(parts[5]),
+                "change": _opt_float(parts[4]),
+                "index_value": _opt_float(parts[3]),
+                "turnover": _opt_float(parts[7]),
                 "turnover_rate": None,
                 "market_cap": None,
                 "main_inflow": None,
@@ -431,10 +443,10 @@ def _sina_boards(board_type: str) -> list[dict[str, Any]]:
                 "up_count": None,
                 "down_count": None,
                 "flat_count": None,
-                "member_count": int(_to_float(parts[2])),
+                "member_count": _opt_int(parts[2]),
                 "leader_name": parts[12],
                 "leader_code": parts[8],
-                "leader_change_pct": _to_float(parts[9]),
+                "leader_change_pct": _opt_float(parts[9]),
                 "laggard_name": "",
                 "laggard_code": "",
                 "laggard_change_pct": None,
@@ -536,9 +548,18 @@ def sort_boards(
             reverse=True,
         )
     elif sort == "turnover":
-        ordered = sorted(boards, key=lambda b: b.get("turnover") or 0.0, reverse=True)
+        ordered = sorted(
+            boards,
+            key=lambda b: (b.get("turnover") is not None, b.get("turnover") or 0.0),
+            reverse=True,
+        )
     else:
-        ordered = sorted(boards, key=lambda b: b.get("change_pct") or 0.0, reverse=True)
+        # 缺失涨跌幅的板块排在最后，不能因为 0 而被排到中间。
+        ordered = sorted(
+            boards,
+            key=lambda b: (b.get("change_pct") is not None, b.get("change_pct") or 0.0),
+            reverse=True,
+        )
     return dedupe_boards(ordered) if dedupe else ordered
 
 
@@ -564,6 +585,27 @@ def _breadth_bucket(change_pct: float) -> str:
     if change_pct < 7:
         return "大涨(5~7%)"
     return "涨停附近(>=7%)"
+
+
+def _snapshot_consistency(
+    indices: list[dict[str, Any]],
+    boards: list[dict[str, Any]],
+) -> tuple[bool, list[str]]:
+    """汇总降级状态与缺失的行情字段，供前端显式展示。"""
+    missing: list[str] = []
+    degraded = False
+
+    for item in indices:
+        for field in ("price", "change_pct"):
+            if item.get(field) is None:
+                missing.append(f"{item.get('name') or item.get('code')}.{field}")
+    for board in boards[:10]:
+        if board.get("change_pct") is None:
+            missing.append(f"{board.get('name') or board.get('code')}.change_pct")
+        if board.get("source") == "sina":
+            degraded = True
+
+    return degraded, missing[:20]
 
 
 def fetch_market_breadth() -> dict[str, Any]:
@@ -718,11 +760,12 @@ def _normalize_stock(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "code": str(row.get("f12") or ""),
         "name": str(row.get("f14") or ""),
-        "price": _to_float(row.get("f2")),
-        "change_pct": _to_float(row.get("f3")),
+        "price": _opt_float(row.get("f2")),
+        "change_pct": _opt_float(row.get("f3")),
         "turnover_rate": _opt_float(row.get("f8")),
         "market_cap": _opt_float(row.get("f20")),
         "main_inflow": _opt_float(row.get("f62")),
+        "source": "eastmoney",
     }
 
 
@@ -826,9 +869,12 @@ def build_market_context(include_breadth: bool = True) -> dict[str, Any]:
     as_of_candidates = [i.get("as_of") for i in indices if i.get("as_of")]
     as_of_candidates += [b.get("as_of") for b in industry[:1] if b.get("as_of")]
     as_of = max(as_of_candidates) if as_of_candidates else _now_cn().strftime("%Y-%m-%d %H:%M:%S")
+    degraded, missing_fields = _snapshot_consistency(indices, industry)
 
     return {
         "as_of": as_of,
+        "degraded": degraded,
+        "missing_fields": missing_fields,
         "indices": indices,
         "breadth": breadth or None,
         "emotion": pools or None,
@@ -883,6 +929,11 @@ def compact_market_context(context: dict[str, Any], max_chars: int = MAX_MARKET_
 
     payload: dict[str, Any] = {
         "数据时间": context.get("as_of"),
+        "数据完整性": {
+            "是否降级": bool(context.get("degraded")),
+            "缺失字段": context.get("missing_fields") or [],
+            "说明": "null 表示上游未提供，不是 0；不得把 null 解读为平盘或零成交。",
+        },
         "指数": [
             {
                 "名称": item.get("name"),
@@ -966,13 +1017,16 @@ if __name__ == "__main__":
     print("\n[指数]")
     for item in ctx["indices"]:
         amount = f"{item['amount'] / 1e8:.0f}亿" if item.get("amount") else "-"
-        print(f"  {item['name']:<10} {item['price']:>10.2f}  {item['change_pct']:>+6.2f}%  额 {amount}")
+        price = f"{item['price']:>10.2f}" if item.get("price") is not None else "         —"
+        pct = f"{item['change_pct']:>+6.2f}%" if item.get("change_pct") is not None else "      —"
+        print(f"  {item['name']:<10} {price}  {pct}  额 {amount}")
 
     print("\n[领涨行业板块]")
     for board in ctx["top_industry_boards"][:5]:
         inflow = f"{board['main_inflow'] / 1e8:+.2f}亿" if board.get("main_inflow") is not None else "  -"
+        pct = f"{board['change_pct']:>+6.2f}%" if board.get("change_pct") is not None else "      —"
         print(
-            f"  {board['name']:<12} {board['change_pct']:>+6.2f}%  主力 {inflow}"
+            f"  {board['name']:<12} {pct}  主力 {inflow}"
             f"  涨跌 {board.get('up_count')}/{board.get('down_count')}"
             f"  领涨 {board.get('leader_name')} {board.get('leader_change_pct')}%"
             f"  [{board['source']}]"
@@ -980,14 +1034,16 @@ if __name__ == "__main__":
 
     print("\n[领涨概念板块]")
     for board in ctx["top_concept_boards"][:5]:
-        print(f"  {board['name']:<14} {board['change_pct']:>+6.2f}%  领涨 {board.get('leader_name')}")
+        pct = f"{board['change_pct']:>+6.2f}%" if board.get("change_pct") is not None else "      —"
+        print(f"  {board['name']:<14} {pct}  领涨 {board.get('leader_name')}")
 
     print(f"\n[市场宽度] {json.dumps(ctx.get('breadth'), ensure_ascii=False)}")
     print(f"\n[情绪温度] {json.dumps(ctx.get('emotion'), ensure_ascii=False)}")
 
     print("\n[涨幅榜]")
     for stock in ctx["gainers"][:5]:
-        print(f"  {stock['name']:<10} {stock['code']}  {stock['change_pct']:>+6.2f}%")
+        pct = f"{stock['change_pct']:>+6.2f}%" if stock.get("change_pct") is not None else "      —"
+        print(f"  {stock['name']:<10} {stock['code']}  {pct}")
 
     print("\n[数据源]")
     for src in ctx["sources"]:

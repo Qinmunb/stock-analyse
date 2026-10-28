@@ -15,6 +15,7 @@ from models.schemas import (
     NewsAnalyzeRequest,
     NewsAnalyzeResponse,
 )
+from services.news_identity import snapshot_key
 
 router = APIRouter(prefix="/api/news", tags=["news"])
 
@@ -71,22 +72,9 @@ def _stale_payload(cache_key: str):
 _ANALYSIS_CACHE: dict[tuple[str, bool], tuple[float, dict]] = {}
 _ANALYSIS_TTL = 6 * 3600
 
-
 def _snapshot_key(raw_news) -> str | None:
-    """给「当天的新闻」取指纹。
-
-    刻意不把 fetch_time 算进去：后台每 5 分钟换新一次新闻包，fetch_time 一直在变，
-    而内容其实大同小异——按 fetch_time 做键会让刚跑完 70 秒的研判立刻作废。
-    以「交易日 + 条数」为键，等价于「今天这批新闻只分析一次」，语义上也更好理解。
-    用户点「刷新快照」时走 force 分支，绕过缓存。
-    """
-    if not isinstance(raw_news, dict):
-        return None
-    stamp = str(raw_news.get("fetch_time") or "").strip()
-    if not stamp:
-        return None
-    day = stamp.split(" ")[0] if " " in stamp else stamp[:10]
-    return f"{day}|{raw_news.get('total_items')}"
+    """兼容路由内部调用；实现见 services/news_identity.py。"""
+    return snapshot_key(raw_news)
 
 
 def _current_snapshot_key() -> str | None:
@@ -344,7 +332,7 @@ async def news_analyze(request: NewsAnalyzeRequest):
     涨跌榜），由模型做新闻与市场表现的交叉验证。调用方可以自行传入
     market_context 以复用已经抓到的行情，避免重复请求。
 
-    同一份新闻快照（按 fetch_time + 条数识别）只分析一次：模型一次调用约
+    同一份新闻快照（按交易日 + 内容指纹识别）只分析一次：模型一次调用约
     70~130 秒，重复跑纯属浪费；页面刷新、换标签页都应直接命中缓存。
     """
     from doubao_analyzer import analyze_news

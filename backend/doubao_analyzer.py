@@ -587,6 +587,7 @@ def _local_analysis(
     if sh_index:
         levels: list[str] = []
         price = sh_index.get("price")
+        change_pct = sh_index.get("change_pct")
         if isinstance(price, (int, float)) and price:
             levels.append(f"上证 {price:.0f} 点")
             levels.append(f"整数关口 {int(price // 100 * 100)} 点")
@@ -597,7 +598,9 @@ def _local_analysis(
         amount = sh_index.get("amount")
         technical_position = {
             "index_view": (
-                f"上证指数 {sh_index.get('price')}（{sh_index.get('change_pct'):+.2f}%），"
+                (f"上证指数 {price:.2f}" if isinstance(price, (int, float)) else "上证指数点位未提供")
+                + (f"（{change_pct:+.2f}%）" if isinstance(change_pct, (int, float)) else "（涨跌幅未提供）")
+                + "，"
                 f"日内区间 {sh_index.get('low')}~{sh_index.get('high')}。"
             ),
             "key_levels": levels,
@@ -621,8 +624,13 @@ def _local_analysis(
             board = boards.get(sector)
             if not board:
                 continue
-            change = board.get("change_pct") or 0
-            evidence_bits.append(f"{sector} {change:+.2f}%")
+            raw_change = board.get("change_pct")
+            change = raw_change if isinstance(raw_change, (int, float)) else None
+            evidence_bits.append(
+                f"{sector} {change:+.2f}%" if change is not None else f"{sector} 涨跌幅未提供"
+            )
+            if change is None:
+                continue
             if (score > 0 and change > 0) or (score < 0 and change < 0):
                 matched_positive += 1
             elif change != 0:
@@ -702,22 +710,28 @@ def _local_analysis(
                     catalyst = next((i["title"] for i in items if generic and generic in i["_text"]), "")
                     if catalyst:
                         break
-        driven = "资金驱动" if (inflow or 0) > 0 else "消息驱动"
-        if catalyst and (inflow or 0) > 0:
+        has_inflow = isinstance(inflow, (int, float))
+        driven = "资金驱动" if has_inflow and inflow > 0 else "消息驱动"
+        if catalyst and has_inflow and inflow > 0:
             driven = "消息+资金共振"
-        if not catalyst and (inflow or 0) <= 0:
+        if not catalyst and has_inflow and inflow <= 0:
             driven = "补涨"
+        strength = (
+            "强" if isinstance(change, (int, float)) and change >= 3
+            else "中" if isinstance(change, (int, float)) and change >= 1
+            else "弱"
+        )
         hotspots.append(
             {
                 "sector": name,
                 "catalyst": catalyst or "未在本次新闻中找到直接催化，主要为盘面资金推动",
-                "strength": "强" if (change or 0) >= 3 else "中" if (change or 0) >= 1 else "弱",
+                "strength": strength,
                 "driver_type": driven,
                 "board_change_pct": change,
                 "board_code": board.get("code", ""),
-                "persistence": "强" if (change or 0) >= 3 and (inflow or 0) > 0 else "中",
+                "persistence": "强" if isinstance(change, (int, float)) and change >= 3 and isinstance(inflow, (int, float)) and inflow > 0 else "中",
                 "note": (
-                    f"板块 {change:+.2f}%"
+                    (f"板块 {change:+.2f}%" if isinstance(change, (int, float)) else "板块涨跌幅未提供")
                     + (f"，主力净流入 {inflow / 1e8:+.2f} 亿元" if inflow is not None else "")
                     + (f"，{board.get('up_count')}涨{board.get('down_count')}跌" if board.get("up_count") is not None else "")
                     + (f"，领涨 {board.get('leader_name')} {board.get('leader_change_pct')}%" if board.get("leader_name") else "")
@@ -811,8 +825,16 @@ def _local_analysis(
             {
                 "name": board.get("leader_name", ""),
                 "code": board.get("leader_code", ""),
-                "reason": f"{board.get('name')} 板块领涨（板块 {board.get('change_pct'):+.2f}%），"
-                          f"该股 {board.get('leader_change_pct')}%",
+                "reason": (
+                    f"{board.get('name')} 板块领涨"
+                    f"（板块 {board.get('change_pct'):+.2f}%）"
+                    if isinstance(board.get("change_pct"), (int, float))
+                    else f"{board.get('name')} 板块领涨，板块涨跌幅未提供"
+                ) + (
+                    f"，该股 {board.get('leader_change_pct')}%"
+                    if board.get("leader_change_pct") is not None
+                    else ""
+                ),
                 "trigger": "观察能否维持强势并带动板块内其他个股跟涨；若板块资金转为净流出则降低关注度。",
             }
         )
@@ -823,7 +845,11 @@ def _local_analysis(
             {
                 "name": stock.get("name", ""),
                 "code": stock.get("code", ""),
-                "reason": f"全市场涨幅榜前列（{stock.get('change_pct'):+.2f}%）",
+                "reason": (
+                    f"全市场涨幅榜前列（{stock.get('change_pct'):+.2f}%）"
+                    if isinstance(stock.get("change_pct"), (int, float))
+                    else "全市场涨幅榜前列（涨跌幅未提供）"
+                ),
                 "trigger": "关注是否属于有持续催化剂的板块，避免单纯高位追涨。",
             }
         )
@@ -842,7 +868,11 @@ def _local_analysis(
             "confidence": _confidence_from(evidence_parts),
             "sentiment_reason": (
                 f"本地证据分析：新闻方向分 {total_news_score:+d}"
-                + (f"，{index_count} 个指数平均涨跌 {sum(i.get('change_pct') or 0 for i in indices) / index_count:+.2f}%" if index_count else "")
+                + (
+                    f"，{index_count} 个指数平均涨跌 "
+                    f"{sum(i.get('change_pct') for i in indices if isinstance(i.get('change_pct'), (int, float))) / index_count:+.2f}%"
+                    if index_count else ""
+                )
                 + (f"，上涨家数占比 {up_ratio}%" if isinstance(up_ratio, (int, float)) else "")
                 + f"，综合得分 {sentiment_score:+d}，仅作为观察线索。"
             ),
