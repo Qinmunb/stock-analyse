@@ -16,6 +16,10 @@ export interface WatchEntry {
 /** A 股 6 位代码。沪 60/68/90，深 00/30/20，北 43/83/87/92 都在其中。 */
 const CODE_RE = /^\d{6}$/;
 
+/** 单个账号的自选上限。行情批量请求每 40 只一批，200 只已是合理边界；
+ * 预警还要逐只取日 K，没有上限会让一次刷新放大成几百个上游请求。 */
+export const MAX_WATCH_STOCKS = 200;
+
 export function validCode(code: string): boolean {
   return CODE_RE.test(code);
 }
@@ -33,6 +37,10 @@ export function listWatch(userId: string): WatchEntry[] {
 /** 加入自选（幂等）。返回 true 表示这次真的新增了。 */
 export function addWatch(userId: string, code: string, name: string): boolean {
   const d = db();
+  const count = (
+    d.prepare("SELECT COUNT(*) AS c FROM user_watchlist WHERE user_id = ?").get(userId) as unknown as { c: number }
+  ).c;
+  if (count >= MAX_WATCH_STOCKS) return false;
   // MAX(sort_order)+1 让新加的排到最后；表为空时从 0 开始。
   const next = (
     d

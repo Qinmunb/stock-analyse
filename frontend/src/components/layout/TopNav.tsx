@@ -8,6 +8,9 @@ import ThemePicker from "./ThemePicker";
 
 const NAV_ITEMS = [
   { href: "/", label: "盘前", en: "Briefing" },
+  { href: "/brief", label: "简报", en: "Morning Brief" },
+  { href: "/alerts", label: "预警", en: "Alerts" },
+  { href: "/review", label: "复盘", en: "Review" },
   { href: "/watchlist", label: "自选", en: "Watchlist" },
   { href: "/screen", label: "筛选", en: "Screen" },
   { href: "/sectors", label: "板块", en: "Sectors" },

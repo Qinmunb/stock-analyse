@@ -68,6 +68,19 @@ export function db(): DatabaseSync {
       PRIMARY KEY (user_id, code)
     );
     CREATE INDEX IF NOT EXISTS idx_watchlist_user ON user_watchlist(user_id, sort_order);
+
+    -- 自选预警规则。规则跟着自选走：新增股票无需写库，读取时套用默认值；
+    -- 只有用户真正改过某只票的规则，才会有这一行。
+    CREATE TABLE IF NOT EXISTS user_alert_rules (
+      user_id     TEXT NOT NULL,
+      code        TEXT NOT NULL,
+      break_ma5   INTEGER NOT NULL DEFAULT 1,
+      break_ma10  INTEGER NOT NULL DEFAULT 0,
+      rise_pct    REAL DEFAULT 5,
+      fall_pct    REAL DEFAULT 5,
+      updated_at  INTEGER NOT NULL,
+      PRIMARY KEY (user_id, code)
+    );
   `);
   _db = d;
   return _db;

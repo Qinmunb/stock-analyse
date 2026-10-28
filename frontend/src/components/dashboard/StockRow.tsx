@@ -1,9 +1,10 @@
 import type { StockMover } from "@/types";
-import { fmtPct, tone } from "@/lib/market";
+import { fmtPct, fmtPrice, tone } from "@/lib/market";
 import WatchAddButton from "@/components/watch/WatchAddButton";
 
 /** 按 |涨跌幅| 归一化的比例条，宽度直接来自真实数据，不引入虚构走势。 */
-function MoveBar({ pct, max }: { pct: number; max: number }) {
+function MoveBar({ pct, max }: { pct: number | null; max: number }) {
+  if (pct === null) return <span className="move-track" aria-hidden="true" />;
   const width = max > 0 ? Math.min(100, (Math.abs(pct) / max) * 100) : 0;
   return (
     <span className="move-track" aria-hidden="true">
@@ -23,7 +24,7 @@ export default function StockRow({ stock, max }: { stock: StockMover; max: numbe
         <WatchAddButton code={stock.code} name={stock.name} />
       </td>
       <td className="num ta-r" data-label="现价">
-        {stock.price.toFixed(2)}
+        {fmtPrice(stock.price)}
       </td>
       <td className={`num ta-r ${tone(stock.changePct)}`} data-label="涨跌幅">
         {fmtPct(stock.changePct)}

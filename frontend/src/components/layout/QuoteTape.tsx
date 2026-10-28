@@ -18,15 +18,16 @@ export default function QuoteTape() {
   }
 
   const items = indices.map((idx) => {
-    const isUp = idx.changePercent > 0;
-    const toneClass = idx.changePercent === 0 ? "flat" : isUp ? "up" : "down";
+    const pct = idx.changePercent;
+    const isUp = pct !== null && pct > 0;
+    const toneClass = pct === null || pct === 0 ? "flat" : isUp ? "up" : "down";
     return (
       <span key={idx.code}>
         <i>{idx.name}</i>
-        <b>{idx.price.toFixed(2)}</b>
+        <b>{idx.price === null ? "—" : idx.price.toFixed(2)}</b>
         <em className={toneClass}>
           {isUp ? "+" : ""}
-          {idx.changePercent.toFixed(2)}%
+          {pct === null ? "—" : `${pct.toFixed(2)}%`}
         </em>
       </span>
     );

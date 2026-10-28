@@ -13,7 +13,7 @@ import type { SectorBoard } from "@/types";
 function IndexStrip({
   indices,
 }: {
-  indices: { code: string; name: string; price: number; change_pct: number; amount: number | null }[];
+  indices: { code: string; name: string; price: number | null; change_pct: number | null; amount: number | null }[];
 }) {
   if (indices.length === 0) return null;
   return (
@@ -21,7 +21,7 @@ function IndexStrip({
       {indices.map((idx) => (
         <div className="index-strip-cell" key={idx.code}>
           <div className="index-name">{idx.name}</div>
-          <div className={`index-price num ${tone(idx.change_pct)}`}>{idx.price.toFixed(2)}</div>
+          <div className={`index-price num ${tone(idx.change_pct)}`}>{idx.price === null ? "—" : idx.price.toFixed(2)}</div>
           <div className={`index-change num ${tone(idx.change_pct)}`}>{fmtPct(idx.change_pct)}</div>
           <div className="index-amount num">{idx.amount ? fmtAmount(idx.amount) : "—"}</div>
         </div>

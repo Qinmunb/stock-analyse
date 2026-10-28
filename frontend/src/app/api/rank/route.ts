@@ -26,11 +26,16 @@ interface RankRow {
 }
 
 function toMover(item: RankRow) {
+  // 新浪偶尔返回 '-' / 空字符串。缺失应显示为「—」，
+  // 不能被 Number(...) || 0 伪装成真实的平盘/零价。
+  const price = item.trade === undefined || item.trade === null || String(item.trade).trim() === "" || String(item.trade).trim() === "-" ? null : Number(item.trade);
+  const pct = item.changepercent === undefined || item.changepercent === null || String(item.changepercent).trim() === "" || String(item.changepercent).trim() === "-" ? null : Number(item.changepercent);
   return {
     code: String(item.code ?? "").slice(-6),
     name: String(item.name ?? ""),
-    price: Number(item.trade) || 0,
-    changePct: Number(item.changepercent) || 0,
+    price: price !== null && Number.isFinite(price) ? price : null,
+    changePct: pct !== null && Number.isFinite(pct) ? pct : null,
+    source: "sina",
   };
 }
 

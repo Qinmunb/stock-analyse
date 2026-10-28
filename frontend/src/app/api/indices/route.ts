@@ -15,37 +15,54 @@ const INDEX_CONFIG: { code: string; name: string }[] = [
   { code: "sh000300", name: "沪深300" },
 ];
 
+/** 上游空值、'-' 必须保持 null；真实 0 不能被吞掉。 */
+function numberOrNull(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const text = raw.trim();
+  if (text === "" || text === "-" || text === "--") return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
 function parseTencent(raw: string) {
-  const results = [];
+  const results: {
+    code: string;
+    name: string;
+    price: number | null;
+    change: number | null;
+    changePercent: number | null;
+    amount: number | null;
+  }[] = [];
   for (const cfg of INDEX_CONFIG) {
     const m = raw.match(new RegExp(`v_${cfg.code}="([^"]*)"`));
     if (!m) continue;
     const fields = m[1].split("~");
     if (fields.length < 10) continue;
 
-    const price = parseFloat(fields[3]) || 0;
-    const prevClose = parseFloat(fields[4]) || 0;
+    const price = numberOrNull(fields[3]);
+    const prevClose = numberOrNull(fields[4]);
 
     const stampIdx = fields.findIndex((f) => /^\d{14}$/.test(f.trim()));
-    let change: number;
-    let changePercent: number;
+    let change: number | null;
+    let changePercent: number | null;
     let amount: number | null = null;
 
     if (stampIdx >= 0) {
-      change = parseFloat(fields[stampIdx + 1]) || 0;
-      changePercent = parseFloat(fields[stampIdx + 2]) || 0;
-      const amountWan = parseFloat(fields[stampIdx + 7]);
-      amount = Number.isFinite(amountWan) ? amountWan * 1e4 : null;
+      change = numberOrNull(fields[stampIdx + 1]);
+      changePercent = numberOrNull(fields[stampIdx + 2]);
+      const amountWan = numberOrNull(fields[stampIdx + 7]);
+      amount = amountWan === null ? null : amountWan * 1e4;
     } else {
-      change = parseFloat(fields[31]) || 0;
-      changePercent = parseFloat(fields[32]) || 0;
+      change = numberOrNull(fields[31]);
+      changePercent = numberOrNull(fields[32]);
     }
 
     // 涨跌幅缺失时用昨收反推，避免展示为 0
-    if (!changePercent && prevClose) {
+    // 只有“确实缺失”才反推；真实平盘（0%）必须保留为 0。
+    if (changePercent === null && price !== null && prevClose) {
       changePercent = Number((((price - prevClose) / prevClose) * 100).toFixed(2));
     }
-    if (!change && prevClose) {
+    if (change === null && price !== null && prevClose) {
       change = Number((price - prevClose).toFixed(2));
     }
 

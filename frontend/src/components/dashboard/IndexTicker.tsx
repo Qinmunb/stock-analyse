@@ -39,7 +39,7 @@ export default function IndexTicker() {
             {idx.name}
           </span>
           <span className="v num">
-            {idx.price.toFixed(2)}
+            {idx.price === null ? "—" : idx.price.toFixed(2)}
             <small className={tone(idx.changePercent)}>{fmtPct(idx.changePercent)}</small>
           </span>
         </div>

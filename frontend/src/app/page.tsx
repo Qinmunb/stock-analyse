@@ -202,6 +202,11 @@ export default function DashboardPage() {
 
       {/* ---------- 去向：盘中 / 自选 / 盘后各有归处 ---------- */}
       <div className="next-strip">
+        <Link href="/brief" className="next-card">
+          <span className="next-k">Brief · 简报</span>
+          <b>盘前一页看</b>
+          <span>指数 · 宽度 · 板块 · 风险 · 打印</span>
+        </Link>
         <Link href="/sectors" className="next-card">
           <span className="next-k">盘中 · Intraday</span>
           <b>板块监测与涨跌榜</b>
@@ -212,6 +217,16 @@ export default function DashboardPage() {
           <b>我的自选</b>
           <span>自己的票，随时增删</span>
         </Link>
+        <Link href="/alerts" className="next-card">
+          <span className="next-k">Alerts · 预警</span>
+          <b>自选预警</b>
+          <span>均线破位 · 涨跌幅阈值</span>
+        </Link>
+        <Link href="/review" className="next-card">
+          <span className="next-k">Review · 复盘</span>
+          <b>收盘复盘</b>
+          <span>自选表现 · 明日清单</span>
+        </Link>
         <Link href="/screen" className="next-card">
           <span className="next-k">盘后 · After-hours</span>
           <b>四条件筛选</b>
@@ -220,6 +235,11 @@ export default function DashboardPage() {
       </div>
 
       {overview?.error && <p className="data-note data-warn">行情提示：{overview.error}</p>}
+      {!overview?.error && Boolean(overview?.missing_fields?.length) && (
+        <p className="data-note data-warn">
+          行情提示：{overview?.missing_fields?.length} 个字段上游未提供，已按“—”展示，未按 0 处理。
+        </p>
+      )}
     </div>
   );
 }

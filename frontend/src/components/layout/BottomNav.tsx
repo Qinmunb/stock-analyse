@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Bookmark, NotebookPen, ScanSearch, TrendingUp, UserRound, X } from "lucide-react";
+import { Bell, Bookmark, NotebookPen, TrendingUp, UserRound, X } from "lucide-react";
 import ThemePicker from "./ThemePicker";
 import { useInstallPrompt } from "@/hooks/useInstallPrompt";
 
@@ -22,8 +22,8 @@ import { useInstallPrompt } from "@/hooks/useInstallPrompt";
 const TABS = [
   { href: "/", label: "盘前", icon: NotebookPen },
   { href: "/watchlist", label: "自选", icon: Bookmark },
-  { href: "/screen", label: "筛选", icon: ScanSearch },
-  { href: "/sectors", label: "板块", icon: TrendingUp },
+  { href: "/alerts", label: "预警", icon: Bell },
+  { href: "/review", label: "复盘", icon: TrendingUp },
 ] as const;
 
 interface Me {
@@ -78,6 +78,14 @@ function MeSheet({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="me-rows">
+          <div className="me-row">
+            <span className="me-label">页面</span>
+            <span className="me-value me-links">
+              <Link href="/brief">盘前简报</Link>
+              <Link href="/screen">盘后筛选</Link>
+              <Link href="/sectors">板块监测</Link>
+            </span>
+          </div>
           <div className="me-row">
             <span className="me-label">账号</span>
             <span className="me-value">

@@ -13,7 +13,7 @@ import { marketPhase, pollIntervalFor, type MarketPhase } from "@/lib/market";
 
 interface Snapshot {
   rank: number;
-  change: number;
+  change: number | null;
 }
 
 interface SectorMonitorMeta {
@@ -95,7 +95,10 @@ export function useSectorMonitor(options: {
         const enriched: SectorWatchRow[] = (data.boards ?? []).map((board) => {
           const before = prev.get(board.code);
           const rankDelta = before ? before.rank - board.rank : 0;
-          const changeDelta = before ? Number((board.change_pct - before.change).toFixed(2)) : 0;
+          const changeDelta =
+            before && board.change_pct !== null && before.change !== null
+              ? Number((board.change_pct - before.change).toFixed(2))
+              : 0;
           return {
             ...board,
             rankDelta,
@@ -207,5 +210,5 @@ export function useBoardStocks(code: string | null, limit = 12) {
 
 /** 便于组件复用的成分股排序（按涨跌幅降序，后端已排好，这里只做兜底）。 */
 export function sortStocksByChange(stocks: BoardStock[]): BoardStock[] {
-  return [...stocks].sort((a, b) => b.change_pct - a.change_pct);
+  return [...stocks].sort((a, b) => (b.change_pct ?? -Infinity) - (a.change_pct ?? -Infinity));
 }

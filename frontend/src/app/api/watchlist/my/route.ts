@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { currentUserId } from "@/lib/session-user";
-import { addWatch, listWatch, removeWatch, reorderWatch, validCode } from "@/lib/watch-store";
+import { MAX_WATCH_STOCKS, addWatch, listWatch, removeWatch, reorderWatch, validCode } from "@/lib/watch-store";
 import { fetchStockQuotes } from "@/lib/stock-quote";
 
 // 「我的自选」读写。
@@ -78,7 +78,12 @@ export async function POST(request: NextRequest) {
     finalName = q?.ok ? q.name : code;
   }
   const added = addWatch(userId, code, finalName);
-  return NextResponse.json({ ok: true, added, code, name: finalName }, { status: 200 });
+  return NextResponse.json(
+    added
+      ? { ok: true, added, code, name: finalName }
+      : { ok: true, added, code, name: finalName, warning: `自选最多 ${MAX_WATCH_STOCKS} 只` },
+    { status: 200 }
+  );
 }
 
 export async function DELETE(request: NextRequest) {

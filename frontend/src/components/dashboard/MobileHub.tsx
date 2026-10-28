@@ -25,10 +25,11 @@ import type { MarketOverview } from "@/types";
 const TILES = [
   { href: "#sec-news", label: "盘前快报", icon: Newspaper },
   { href: "#sec-verdict", label: "AI 研判", icon: Sparkles },
+  { href: "/brief", label: "一页简报", icon: Newspaper },
   { href: "/watchlist", label: "我的自选", icon: Bookmark },
-  { href: "/screen", label: "盘后筛选", icon: ScanSearch },
+  { href: "/alerts", label: "自选预警", icon: ScanSearch },
+  { href: "/review", label: "收盘复盘", icon: ArrowUpDown },
   { href: "/sectors", label: "板块热力", icon: Flame },
-  { href: "/sectors#sec-movers", label: "涨跌榜", icon: ArrowUpDown },
 ] as const;
 
 function BreadthBar({

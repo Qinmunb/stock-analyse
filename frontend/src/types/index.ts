@@ -6,20 +6,21 @@
 export interface IndexQuote {
   code: string;
   name: string;
-  price: number;
-  change: number;
-  changePercent: number;
+  price: number | null;
+  change: number | null;
+  changePercent: number | null;
 }
 
 // 指数行情（后端 /api/market/overview，字段更全）
 export interface IndexQuoteFull {
   code: string;
   name: string;
-  price: number;
-  prev_close: number;
-  open: number;
-  change: number;
-  change_pct: number;
+  /** null = 上游未提供，绝不等同于真实 0 */
+  price: number | null;
+  prev_close: number | null;
+  open: number | null;
+  change: number | null;
+  change_pct: number | null;
   high: number | null;
   low: number | null;
   volume: number | null;
@@ -202,7 +203,7 @@ export interface SectorBoard {
   code: string;
   name: string;
   board_type: string;
-  change_pct: number;
+  change_pct: number | null;
   change: number | null;
   index_value: number | null;
   turnover: number | null;
@@ -257,8 +258,8 @@ export interface EmotionPools {
 export interface BoardStock {
   code: string;
   name: string;
-  price: number;
-  change_pct: number;
+  price: number | null;
+  change_pct: number | null;
   turnover_rate: number | null;
   market_cap: number | null;
   main_inflow: number | null;
@@ -266,6 +267,9 @@ export interface BoardStock {
 
 export interface MarketOverview {
   as_of: string;
+  /** 是否发生数据源降级；具体缺失字段见 missing_fields */
+  degraded?: boolean;
+  missing_fields?: string[];
   indices: IndexQuoteFull[];
   breadth: MarketBreadth | null;
   emotion: EmotionPools | null;
@@ -315,8 +319,8 @@ export interface SectorWatchRow extends SectorBoard {
 export interface StockMover {
   code: string;
   name: string;
-  price: number;
-  changePct: number;
+  price: number | null;
+  changePct: number | null;
 }
 
 // AI 选股（功能已下线，仅保留行情行结构供参考）
