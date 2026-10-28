@@ -50,7 +50,7 @@ FastAPI 后端  :8000   (uvicorn)
 | cloudflared | `C:\Users\dell\AppData\Local\AiRelayStation\cloudflared.exe` |
 | 隧道配置 | `C:\Users\dell\.cloudflared\config.yml` |
 | 隧道凭证 | `C:\Users\dell\.cloudflared\4c44a878-707e-4f5d-8641-cd85faf3ed78.json` |
-| 守护脚本目录 | `C:\Users\dell\AppData\Local\StockMonitor` |
+| 守护脚本 | 仓库 `ops/`（日志与锁仍在 `C:\Users\dell\AppData\Local\StockMonitor`） |
 | 账号库 | `C:\Users\dell\AppData\Local\StockMonitor\data\users.db` |
 | 日志 | `C:\Users\dell\AppData\Local\StockMonitor\*.log` |
 | 桌面启动器 | `C:\Users\dell\Desktop\启动股票站.cmd` |
@@ -174,9 +174,9 @@ cloudflared tunnel route dns relay stock.qmapi.xyz
 
 | 文件 | 作用 |
 |---|---|
-| `StockMonitor.vbs` | 拉起 `stock-supervisor.cjs`（前后端守护） |
-| `TunnelWatchdog.vbs` | 拉起 `tunnel-watchdog.cjs`（隧道守护） |
-| `ResumeGuard.vbs` | 拉起 `resume-guard.cjs`（睡眠唤醒后兜底自愈） |
+| `ops/StockMonitor.vbs` | 拉起 `ops/stock-supervisor.cjs`（前后端守护） |
+| `ops/TunnelWatchdog.vbs` | 拉起 `ops/tunnel-watchdog.cjs`（隧道守护） |
+| `ops/ResumeGuard.vbs` | 拉起 `ops/resume-guard.cjs`（睡眠唤醒后兜底自愈） |
 
 三层守护的分工：
 
@@ -204,11 +204,11 @@ cloudflared tunnel route dns relay stock.qmapi.xyz
 ```powershell
 # 前后端守护
 Start-Process "D:\Environment\nodejs\node.exe" `
-  -ArgumentList "C:\Users\dell\AppData\Local\StockMonitor\stock-supervisor.cjs" -WindowStyle Hidden
+  -ArgumentList "C:\Users\dell\Desktop\股票监测\ops\stock-supervisor.cjs" -WindowStyle Hidden
 
 # 隧道守护
 Start-Process "D:\Environment\nodejs\node.exe" `
-  -ArgumentList "C:\Users\dell\AppData\Local\StockMonitor\tunnel-watchdog.cjs" -WindowStyle Hidden
+  -ArgumentList "C:\Users\dell\Desktop\股票监测\ops\tunnel-watchdog.cjs" -WindowStyle Hidden
 ```
 
 ### 方式 C：手动单起（调试用）
@@ -239,7 +239,8 @@ cd "C:\Users\dell\Desktop\股票监测\backend"
   直到有人发现。
 - 做法：每 60 秒请求**公网**地址（不是 localhost —— 客户能不能打开才是关键），
   检查响应体里有没有 `1033`（Cloudflare 错误页也返回 200，只看状态码会误判）。
-- 连续 2 次失败才动手修复，避免网络抖动导致误触发。
+- 连续 3 次失败才动手修复，并区分故障类型：DNS 抖动只等待，1033 只重启隧道，
+  源站 5xx 才重启应用；默认 5 分钟修复冷却。
 - 修复时逐个检查：前端端口、后端端口、两个守护进程，缺哪个补哪个。
 - 单实例：锁端口 `9352`。
 - 日志：`resume-guard.log`
@@ -248,14 +249,14 @@ cd "C:\Users\dell\Desktop\股票监测\backend"
 
 - 单实例：抢锁端口 `9350`，抢不到就退出，不会重复启动。
 - 保活：后端或前端退出 → 退避重拉（3s → 60s）。
-- 健康检查：每 30 秒探端口，连续 3 次不通才判定需要重启。
+- 健康检查：每 30 秒探端口并请求 `/api/health`、`/login`，连续 3 次不健康才重启。
 - 端口被别的实例占用时只监控不接管。
 - 日志：`supervisor.log`
 
 ### tunnel-watchdog.cjs（隧道）
 
 - 单实例：抢锁端口 `9351`。
-- 每 15 秒用 `tasklist` 查 `cloudflared.exe` 是否活着。
+- 每 15 秒用 `tasklist` 查 `cloudflared.exe` 是否活着；每 60 秒同时校验公网页。
 - 掉了就重连，退避 5s → 45s。
 - **用 `wscript.exe` 启动隧道**，不弹控制台窗口（用 `cmd /c start /B` 会一直弹黑窗）。
 - 日志：`tunnel-watchdog.log`
@@ -333,9 +334,9 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 Get-Process cloudflared -ErrorAction SilentlyContinue | Stop-Process -Force
 # 然后双击桌面 启动股票站.cmd
 
-# 备份账号库
-Copy-Item "C:\Users\dell\AppData\Local\StockMonitor\data\users.db" `
-          "C:\Users\dell\AppData\Local\StockMonitor\data\users.db.bak"
+# 备份账号库（WAL 模式必须用 sqlite3 .backup，直接复制主文件可能丢最近事务）
+sqlite3 "C:\Users\dell\AppData\Local\StockMonitor\data\users.db" `
+  ".backup 'C:\Users\dell\AppData\Local\StockMonitor\data\users.db.bak'"
 
 # 恢复 DNS（如果误删了）
 cloudflared tunnel route dns relay stock.qmapi.xyz
