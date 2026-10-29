@@ -60,7 +60,7 @@ function startTunnel() {
   lastRepairAt = now;
   note('starting cloudflared (http2)');
 
-  const cloudflared = process.env.STOCK_CLOUDFLARED_BIN || 'cloudflared';
+  const cloudflared = config.cloudflaredBin;
   const args = ['tunnel', '--config', path.join(config.cloudflaredConfigDir, 'config.yml'), 'run', 'relay'];
   const ps = spawn(cloudflared, args, {
     cwd: config.cloudflaredConfigDir,

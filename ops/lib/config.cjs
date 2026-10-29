@@ -31,6 +31,9 @@ const config = {
   frontendUrl: env('STOCK_FRONTEND_URL', 'http://127.0.0.1:3000/login'),
   backendUrl: env('STOCK_BACKEND_URL', 'http://127.0.0.1:8000/api/health'),
   cloudflaredConfigDir: env('STOCK_CLOUDFLARED_DIR', path.join(process.env.USERPROFILE || '', '.cloudflared')),
+  // Absolute path matters: cloudflared is NOT on PATH on this machine, and
+  // spawn() with a bare name fails silently (no 'error' event, no exit).
+  cloudflaredBin: env('STOCK_CLOUDFLARED_BIN', 'C:\\Users\\dell\\AppData\\Local\\AiRelayStation\\cloudflared.exe'),
   enabled: boolEnv('STOCK_WATCHDOG_ENABLED', true),
   probe: {
     intervalMs: Number(env('STOCK_PROBE_INTERVAL_MS', '60000')),
