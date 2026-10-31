@@ -1,9 +1,10 @@
 /**
  * 多主题系统 · 核心定义
  * ------------------------------------------------------------
- * 背景：全站此前只有一套「黑金终端」配色，所有页面长得一样，长时间使用
- * 审美疲劳。现在每个页面默认一套主题（颜色气质不同但排版语言一致），
- * 顶栏的主题切换器可以手动锁定任意主题（localStorage 全站生效）。
+ * 背景：全站此前只有一套「黑金终端」配色，深色 + 发丝线网格 + 衬线刊头，
+ * 长时间盯盘审美疲劳。现在默认走「墨雾 mist」：冷灰纸面、靛蓝强调、
+ * 软卡材料（圆角 + 柔和投影 + 真间距）、无衬线展示体；
+ * 原来的黑金与其它几套配色保留在切换器里，可手动锁定（localStorage 全站生效）。
  *
  * 三处协作：
  *   1. layout.tsx 里的内联脚本 —— 首帧前把 data-theme 写到 <html> 上，
@@ -11,13 +12,14 @@
  *   2. ThemeSync —— 监听路由变化，auto 模式下换页即换主题。
  *   3. ThemePicker —— 手动选择，写 localStorage 并立即生效。
  *
- * 主题只换颜色变量（globals.css 的 [data-theme="…"] 块），
- * 不动排版、不动红涨绿跌的语义口径。
+ * 主题切换只改变量（globals.css 的 [data-theme="…"] 块）：除了颜色，
+ * 还包含材料令牌（圆角 / 投影 / 网格间距 / 格子描边）与展示字体，
+ * 因此组件规则全站只写一遍。红涨绿跌的语义口径在任何主题下都不变。
  */
 
 export const THEME_STORAGE_KEY = "pm.theme";
 
-export type ThemeId = "aurum" | "starry" | "pearl" | "lagoon" | "sakura";
+export type ThemeId = "mist" | "aurum" | "starry" | "pearl" | "lagoon" | "sakura";
 
 export interface ThemeMeta {
   id: ThemeId;
@@ -31,6 +33,13 @@ export interface ThemeMeta {
 }
 
 export const THEMES: ThemeMeta[] = [
+  {
+    id: "mist",
+    name: "墨雾",
+    hint: "冷灰纸面配靛蓝软卡",
+    swatch: ["#f4f6f9", "#5b5bd6"],
+    dark: false,
+  },
   {
     id: "aurum",
     name: "鎏金黑",
@@ -68,17 +77,14 @@ export const THEMES: ThemeMeta[] = [
   },
 ];
 
-/** 页面 → 默认主题。auto 模式下「不同页面不同颜色」就靠这张表。 */
-export const PAGE_THEMES: Record<string, ThemeId> = {
-  "/": "aurum",
-  "/watchlist": "pearl",
-  "/screen": "sakura",
-  "/sectors": "starry",
-  "/login": "lagoon",
-};
+/** 页面 → 主题的覆盖表。全站默认走 DEFAULT_THEME（墨雾），
+ *  想让某个页面换气质时在这里加一条即可（auto / 「跟随页面」读的就是它）。 */
+export const PAGE_THEMES: Record<string, ThemeId> = {};
+
+export const DEFAULT_THEME: ThemeId = "mist";
 
 export function pageTheme(pathname: string): ThemeId {
-  return PAGE_THEMES[pathname] ?? "aurum";
+  return PAGE_THEMES[pathname] ?? DEFAULT_THEME;
 }
 
 /**

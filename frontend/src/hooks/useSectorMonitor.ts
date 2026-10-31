@@ -10,6 +10,8 @@ import type {
   SectorWatchRow,
 } from "@/types";
 import { marketPhase, pollIntervalFor, type MarketPhase } from "@/lib/market";
+import { readSnapshot, writeSnapshot } from "@/lib/api";
+import { onPageVisible, pageHidden } from "@/lib/page-visibility";
 
 interface Snapshot {
   rank: number;
@@ -55,6 +57,7 @@ export function useSectorMonitor(options: {
   const [paused, setPaused] = useState(false);
   const [phase, setPhase] = useState<MarketPhase>(() => marketPhase());
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [stale, setStale] = useState(false);
 
   const prevRef = useRef<Map<string, Snapshot>>(new Map());
   const prevTopRef = useRef<Set<string>>(new Set());
@@ -117,16 +120,28 @@ export function useSectorMonitor(options: {
         prevTopRef.current = new Set((data.boards ?? []).map((b) => b.code));
 
         setRows(enriched);
-        setMeta({
+        const nextMeta: SectorMonitorMeta = {
           asOf: data.as_of ?? "",
           total: data.total ?? 0,
           degraded: Boolean(data.degraded),
           source: data.source ?? "",
           error: data.error ?? "",
-        });
+        };
+        setMeta(nextMeta);
         setLastUpdated(new Date());
+        writeSnapshot(`sectors.${boardType}`, { rows: enriched, meta: nextMeta });
+        setStale(false);
       } catch (e) {
         if (!aliveRef.current) return;
+        // 实时拉取失败时退到最后一次快照，避免盘中榜单整块空白
+        const snap = readSnapshot<{ rows: SectorWatchRow[]; meta: SectorMonitorMeta }>(
+          `sectors.${boardType}`
+        );
+        if (snap) {
+          setRows((cur) => (cur.length ? cur : snap.data.rows));
+          setMeta((m) => (m.total ? m : snap.data.meta));
+          setStale(true);
+        }
         setMeta((m) => ({ ...m, error: e instanceof Error ? e.message : "板块数据获取失败" }));
       } finally {
         if (aliveRef.current) {
@@ -148,14 +163,18 @@ export function useSectorMonitor(options: {
     return () => clearInterval(timer);
   }, []);
 
-  // 按阶段轮询（可手动暂停）
+  // 按阶段轮询（可手动暂停；后台标签页跳过）
   useEffect(() => {
     if (!autoRefresh || paused) return;
     const interval = pollIntervalFor(phase);
     if (interval <= 0) return;
-    const timer = setInterval(() => void load(true), interval);
+    const timer = setInterval(() => {
+      if (!pageHidden()) void load(true);
+    }, interval);
     return () => clearInterval(timer);
   }, [autoRefresh, paused, phase, load]);
+
+  useEffect(() => onPageVisible(() => void load(true)), [load]);
 
   const surgedRows = rows.filter((r) => r.surged);
   const freshRows = rows.filter((r) => r.fresh);
@@ -169,6 +188,7 @@ export function useSectorMonitor(options: {
     setPaused,
     phase,
     lastUpdated,
+    stale,
     surgedRows,
     freshRows,
     refresh: () => load(true),

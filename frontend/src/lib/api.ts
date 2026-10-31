@@ -23,3 +23,40 @@ export async function fetchBackend<T>(path: string, body?: unknown, timeoutMs = 
     clearTimeout(timer);
   }
 }
+
+// ------------------------------------------------------------
+// 本地快照：后端或隧道抖动时，界面仍能读到最后一次成功的数据，
+// 并以 stale 标记明示「这不是实时值」。只存 GET 的结果。
+// ------------------------------------------------------------
+
+const SNAPSHOT_PREFIX = "pm.snap.";
+
+export interface Snapshot<T> {
+  data: T;
+  saved_at: string;
+}
+
+export function readSnapshot<T>(key: string): Snapshot<T> | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_PREFIX + key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Snapshot<T>;
+    if (!parsed || typeof parsed !== "object" || !("data" in parsed) || !parsed.saved_at) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSnapshot(key: string, data: unknown): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(
+      SNAPSHOT_PREFIX + key,
+      JSON.stringify({ data, saved_at: new Date().toISOString() })
+    );
+  } catch {
+    // 隐私模式 / 配额满：快照是增强项，写不进就放弃
+  }
+}

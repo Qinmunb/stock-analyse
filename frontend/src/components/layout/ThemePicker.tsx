@@ -7,9 +7,9 @@ import { applyTheme, pageTheme, THEMES, THEME_STORAGE_KEY, type ThemeId } from "
 
 /**
  * 主题切换器。
- * 「跟随页面」= 每页用自己的默认主题（auto，不写存储）；
+ * 「默认」= 全站墨雾（auto，不写存储）；
  * 选定任意主题 = 全站锁定（localStorage: pm.theme）。
- * 颜色切换由 globals.css 的 [data-theme] 变量块完成，这里只搬 data-theme。
+ * 颜色与材料切换由 globals.css 的 [data-theme] 变量块完成，这里只搬 data-theme。
  *
  * variant:
  *   nav      —— 嵌在顶栏 nav-right 里（桌面与手机都在）
@@ -94,8 +94,8 @@ export default function ThemePicker({ variant = "nav" }: { variant?: "nav" | "fl
               <i style={{ background: THEMES[4].swatch[1] }} />
             </span>
             <span className="tp-opt-text">
-              <b>跟随页面</b>
-              <small>每页一套默认配色</small>
+              <b>默认 · 墨雾</b>
+              <small>不锁定，全站统一</small>
             </span>
             {saved === "auto" && <Check className="tp-check" aria-hidden />}
           </button>

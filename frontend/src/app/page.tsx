@@ -62,6 +62,8 @@ export default function DashboardPage() {
     loading: marketLoading,
     refreshing,
     phase: marketPhase,
+    stale,
+    snapshotAt,
     refresh,
   } = useMarketOverview();
 
@@ -93,6 +95,12 @@ export default function DashboardPage() {
             {rawNews ? `快照 ${rawNews.total_items} 条 · ${rawNews.fetch_time || "—"}` : "尚未建立新闻快照"}
           </span>
           {marketAsOf && <span className="cs-status">行情 {timeOnly(marketAsOf)}</span>}
+          {stale && snapshotAt && (
+            <span className="cs-status">
+              行情为本地快照{" "}
+              {new Date(snapshotAt).toLocaleTimeString("zh-CN", { hour12: false })} · 后端未连接
+            </span>
+          )}
         </div>
         <div className="cs-right">
           <button className="refresh-btn" onClick={refresh} disabled={refreshing}>

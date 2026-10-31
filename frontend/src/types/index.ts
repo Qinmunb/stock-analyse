@@ -365,7 +365,10 @@ export interface WatchPick {
   // ---- 条件 ② ----
   /** 近 3 个交易日累计涨跌幅，必须 ≥ -10 */
   change_3d?: number | null;
+  /** 近 5 个交易日累计涨跌幅（方案三条件②③的判定依据） */
   change_5d?: number | null;
+  /** 近日成交额（元，universe 快照的最新交易日；方案三条件⑥），缺数据为 null */
+  amount?: number | null;
   // ---- 条件 ③：近 3 日收盘都不破当日 5 日均线 ----
   ma5_hold_3d?: boolean | null;
   // ---- 板块参考（非筛选条件） ----
@@ -430,6 +433,14 @@ export interface WatchFunnel {
   ma5_hold: number;
   /** 方案二④：现价 ≤ 20 元 = 方案二最终 picks */
   price_cap: number;
+  /** 方案三②③（2026-10-28）：周累计涨跌幅在 -15%~+30% 区间。旧缓存产物可能没有这些键，故为可选 */
+  week_band?: number;
+  /** 方案三④：所属板块在 10 日线上方（截至昨收） */
+  week_board?: number;
+  /** 方案三⑤：现价 < 15 元 */
+  week_price?: number;
+  /** 方案三⑥：近日成交额 > 5 亿元 = 方案三最终 picks */
+  week_amount?: number;
 }
 
 export interface WatchPickGroup {
@@ -471,6 +482,8 @@ export interface WatchlistResult {
   picks_live_broken?: WatchPickGroup;
   /** 方案二（2026-10-25 新增，四条件 · 均线低价口径）交集结果 */
   picks_ma5?: WatchPickGroup;
+  /** 方案三（2026-10-28 新增，六条件 · 周涨幅温和口径）交集结果 */
+  picks_week?: WatchPickGroup;
   /** 板块参考：站上 10 日线的行业板块 */
   board_ref: WatchBoardGroup;
   funnel?: WatchFunnel | null;

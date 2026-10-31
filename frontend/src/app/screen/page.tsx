@@ -45,10 +45,13 @@ function Funnel({ steps, noBoard = 0 }: { steps: { key: string; label: string; v
 function PickTable({
   items,
   live = false,
+  week = false,
   emptyHint,
 }: {
   items: WatchPick[];
   live?: boolean;
+  /** 方案三专用：把「② 3 日」列换成「② 周涨跌」，并追加「成交额」列 */
+  week?: boolean;
   emptyHint?: string;
 }) {
   if (!items.length) {
@@ -71,9 +74,10 @@ function PickTable({
             <th className="ta-r">现价</th>
             <th className="ta-r">当日</th>
             <th className="ta-r">① 涨停</th>
-            <th className="ta-r">② 3 日</th>
+            <th className="ta-r">{week ? "② 周涨跌" : "② 3 日"}</th>
             <th className="ta-r">所属板块</th>
             <th className="ta-r">{live ? "板块当日" : "板块站位"}</th>
+            {week && <th className="ta-r">成交额</th>}
             <th className="ta-r">换手</th>
             <th className="ta-r">市值</th>
           </tr>
@@ -104,8 +108,11 @@ function PickTable({
                 </span>
                 {s.streak && s.streak > 1 ? <small className="streak-tag">{s.streak} 连板</small> : null}
               </td>
-              <td className={`num ta-r ${tone(s.change_3d)}`} data-label="② 3 日">
-                {fmtPct(s.change_3d)}
+              <td
+                className={`num ta-r ${tone(week ? s.change_5d : s.change_3d)}`}
+                data-label={week ? "② 周涨跌" : "② 3 日"}
+              >
+                {fmtPct(week ? s.change_5d : s.change_3d)}
               </td>
               <td className="ta-r" data-label="所属板块">
                 <div className="stock-cell">
@@ -130,6 +137,11 @@ function PickTable({
                   </>
                 )}
               </td>
+              {week && (
+                <td className="num ta-r" data-label="成交额">
+                  {s.amount ? fmtAmount(s.amount) : "—"}
+                </td>
+              )}
               <td className="num ta-r" data-label="换手">
                 {s.turnover_rate != null ? `${s.turnover_rate.toFixed(2)}%` : "—"}
               </td>
@@ -227,6 +239,7 @@ export default function ScreenPage() {
 
   const picks = data?.picks;
   const picksMa5 = data?.picks_ma5;
+  const picksWeek = data?.picks_week;
   const boards = data?.board_ref;
 
   return (
@@ -303,7 +316,8 @@ export default function ScreenPage() {
       {data && (
         <>
           <p className="watch-intro">
-            两套口径并存：①三条件 = 涨停 + 回调≤10% + 板块不破 10 日线；②四条件 = 涨停 + 回调≤10% + 3 日不破 5 日线 + 现价≤20 元。
+            三套口径并存：①三条件 = 涨停 + 回调≤10% + 板块不破 10 日线；②四条件 = 涨停 + 回调≤10% + 3 日不破 5 日线 + 现价≤20 元；
+            ③六条件 = 涨停 + 周涨幅≤+30% + 周跌幅≤15% + 板块在 10 日线上 + 现价&lt;15 元 + 成交额&gt;5 亿。
           </p>
 
           <div className="watch-layout">
@@ -330,8 +344,10 @@ export default function ScreenPage() {
 
               <div className="watch-rule">
                 <span>
-                  <b>两套口径</b> · 方案一（三条件）：涨停 + 回调 + 所属板块不破 10 日线；
-                  方案二（四条件）：涨停 + 回调 + 近 3 日收盘不破当日 5 日均线 + 现价 ≤ 20 元。
+                  <b>三套口径</b> · 方案一（三条件）：涨停 + 回调 + 所属板块不破 10 日线；
+                  方案二（四条件）：涨停 + 回调 + 近 3 日收盘不破当日 5 日均线 + 现价 ≤ 20 元；
+                  方案三（六条件）：① 五日内涨停 ② 近一周累计涨幅不超过 +30% ③ 近一周累计跌幅不超过 15%
+                  ④ 所属板块运行在 10 日线上方 ⑤ 现价 &lt; 15 元 ⑥ 近日成交额 &gt; 5 亿元。
                   ① 涨停按东财涨停池判定；② 回调 = 近 3 日累计涨跌幅 ≥ −10%。
                   ST 与停牌股按原样保留，不做剔除。条件缺失数据一律「不入选」而不是放行。
                 </span>
@@ -369,6 +385,27 @@ export default function ScreenPage() {
                   { key: "m4", label: "④ 现价 ≤ 20 元", value: data.funnel?.price_cap ?? 0, note: "低价股口径" },
                 ]} />
                 <PickTable items={picksMa5?.items || []} />
+              </div>
+
+              {/* 方案三（2026-10-28 新增）：六条件 · 周涨幅温和口径 */}
+              <div className="watch-group">
+                <div className="watch-group-head">
+                  <span className="dot" />
+                  <span className="g-name">{picksWeek?.label || "六条件 · 周涨幅温和口径"}</span>
+                  <span className="g-hint">
+                    {picksWeek?.hint || "涨停 + 周涨幅≤+30% + 周跌幅≤15% + 板块在 10 日线上 + 现价<15 元 + 成交额>5 亿"}
+                  </span>
+                  <span className="g-cnt">{picksWeek?.count ?? 0}</span>
+                </div>
+                <Funnel steps={[
+                  { key: "w0", label: "全市场", value: data.funnel?.universe ?? 0, note: "沪深 A 股" },
+                  { key: "w1", label: "① 五日内涨停", value: data.funnel?.limit_up ?? 0, note: "与方案一/二共用" },
+                  { key: "w2", label: "②③ 周涨幅 -15%~+30%", value: data.funnel?.week_band ?? 0, note: "近 5 个交易日累计涨跌幅落在区间内" },
+                  { key: "w3", label: "④ 板块在 10 日线上", value: data.funnel?.week_board ?? 0, note: "与方案一同一判定（截至昨收）" },
+                  { key: "w4", label: "⑤ 现价 < 15 元", value: data.funnel?.week_price ?? 0, note: "严格小于" },
+                  { key: "w5", label: "⑥ 成交额 > 5 亿", value: data.funnel?.week_amount ?? 0, note: "近日 = 快照最新交易日" },
+                ]} />
+                <PickTable items={picksWeek?.items || []} week />
               </div>
 
               {/* 板块当日已破位的那批：不删，单独挂出来提醒。

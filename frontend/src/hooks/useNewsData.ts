@@ -2,6 +2,8 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import { fetchBackend } from "@/lib/api";
+import { allNewsItems, clusterFetchResult } from "@/lib/news-cluster";
+import { publishNewsSnapshot } from "@/lib/news-store";
 import type { NewsFetchResult, NewsAnalysis } from "@/types";
 
 /** idle → fetching(拉新闻) → ready(新闻已上屏) → analyzing(AI) → done */
@@ -34,6 +36,8 @@ export function useNewsData() {
   const [phase, setPhase] = useState<FetchPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** 本次快照里被聚类吸收掉的重复条数，供界面显示「已合并 N 条重复」 */
+  const [mergedCount, setMergedCount] = useState(0);
 
   const aliveRef = useRef(true);
   useEffect(() => {
@@ -43,6 +47,19 @@ export function useNewsData() {
     };
   }, []);
 
+  /**
+   * 上屏前统一做跨源去重聚类（约 42 条里同一事件常被 2~3 个源重复转发），
+   * 并把聚类后的摊平列表发布到模块级 store——AiAnalysisPanel 的证据 chip
+   * 与 NewsFeed 的合并计数都从那里读，page.tsx 不需要为此传新 props。
+   */
+  const applyClustered = useCallback((news: NewsFetchResult): NewsFetchResult => {
+    const { news: clustered, merged_count } = clusterFetchResult(news);
+    setRawNews(clustered);
+    setMergedCount(merged_count);
+    publishNewsSnapshot({ items: allNewsItems(clustered), mergedCount: merged_count });
+    return clustered;
+  }, []);
+
   /** 只拉新闻，落地即返回。 */
   const loadNews = useCallback(async (): Promise<NewsFetchResult | null> => {
     setLoading(true);
@@ -50,9 +67,9 @@ export function useNewsData() {
     setNotice(null);
     setPhase("fetching");
     try {
-      const news = await fetchBackend<NewsFetchResult>("/api/news/fetch", {}, 60000);
+      const fetched = await fetchBackend<NewsFetchResult>("/api/news/fetch", {}, 60000);
       if (!aliveRef.current) return null;
-      setRawNews(news);
+      const news = applyClustered(fetched);
       if (news.total_items === 0) {
         setError("今日暂无新闻数据，请稍后再试");
         setPhase("done");
@@ -75,7 +92,7 @@ export function useNewsData() {
     } finally {
       if (aliveRef.current) setLoading(false);
     }
-  }, []);
+  }, [applyClustered]);
 
   /** 只跑 AI 研判；失败不影响已上屏的新闻。*/
   const runAnalysis = useCallback(
@@ -125,9 +142,10 @@ export function useNewsData() {
       try {
         const state = await fetchBackend<CachedState>("/api/news/cached", undefined, 8000);
         if (cancelled || !state?.cached) return;
-        const news = await fetchBackend<NewsFetchResult>("/api/news/fetch", {}, 30000);
-        if (cancelled || news.total_items === 0) return;
-        setRawNews(news);
+        const fetched = await fetchBackend<NewsFetchResult>("/api/news/fetch", {}, 30000);
+        if (cancelled || fetched.total_items === 0) return;
+        // 缓存路径与拉取路径走同一套聚类，保证两条流水线上屏口径一致
+        const news = applyClustered(fetched);
         setPhase("ready");
 
         const cached = await fetchBackend<CachedAnalysis>("/api/news/analysis", undefined, 8000);
@@ -146,7 +164,7 @@ export function useNewsData() {
     return () => {
       cancelled = true;
     };
-  }, [runAnalysis]);
+  }, [runAnalysis, applyClustered]);
 
   return {
     rawNews,
@@ -156,6 +174,7 @@ export function useNewsData() {
     phase,
     error,
     notice,
+    mergedCount,
     fetchAndAnalyze,
     loadNews,
     runAnalysis,

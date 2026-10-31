@@ -15,6 +15,12 @@ function emptyResult(error: string) {
       count: 0,
       items: [],
     },
+    picks_week: {
+      label: "六条件 · 周涨幅温和口径",
+      hint: "五日内涨停 · 周涨幅 ≤+30% · 周跌幅 ≤15% · 板块在 10 日线上 · 现价 <15 元 · 成交额 >5 亿",
+      count: 0,
+      items: [],
+    },
     board_ref: {
       label: "板块参考",
       hint: "近期不破 10 日线的行业板块，按离 10 日线的距离排序",

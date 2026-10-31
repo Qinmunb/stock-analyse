@@ -18,6 +18,13 @@ function minutesOfDay(date: Date): number {
   return date.getHours() * 60 + date.getMinutes();
 }
 
+/* 交易节点（分钟）。与 marketPhase 的判断口径一致，改一处要改两处。 */
+const T_AUCTION = 9 * 60 + 15;
+const T_OPEN = 9 * 60 + 30;
+const T_LUNCH = 11 * 60 + 30;
+const T_AFTERNOON = 13 * 60;
+const T_CLOSE = 15 * 60;
+
 /** 判断当前处于哪个交易阶段（不含节假日判断）。 */
 export function marketPhase(now: Date = new Date()): MarketPhase {
   const day = now.getDay();
@@ -31,10 +38,52 @@ export function marketPhase(now: Date = new Date()): MarketPhase {
 }
 
 /**
+ * 下一个交易节点：headerStrip 上的倒计时用它。
+ * label 是「在等什么」的人话（集合竞价 / 开盘 / 午间休市 / 午后开盘 / 收盘 /
+ * 下一交易日），at 是那一刻的时间点。不判断节假日，与 marketPhase 同口径。
+ */
+export function nextPhase(now: Date = new Date()): { label: string; at: Date } {
+  const atMinute = (minute: number, dayOffset = 0) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() + dayOffset);
+    d.setHours(Math.floor(minute / 60), minute % 60, 0, 0);
+    return d;
+  };
+  const day = now.getDay();
+  if (day !== 0 && day !== 6) {
+    const m = minutesOfDay(now);
+    if (m < T_AUCTION) return { label: "集合竞价", at: atMinute(T_AUCTION) };
+    if (m < T_OPEN) return { label: "开盘", at: atMinute(T_OPEN) };
+    if (m <= T_LUNCH) return { label: "午间休市", at: atMinute(T_LUNCH) };
+    if (m < T_AFTERNOON) return { label: "午后开盘", at: atMinute(T_AFTERNOON) };
+    if (m <= T_CLOSE) return { label: "收盘", at: atMinute(T_CLOSE) };
+  }
+  // 收盘后 / 周末：滚到下一个工作日的集合竞价（节假日仍会被误判成次日，
+  // 与 marketPhase 一样靠「行情时间是否为当天」兜底，不在这里猜假期）
+  let offset = 1;
+  let wd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getDay();
+  while (wd === 0 || wd === 6) {
+    offset += 1;
+    wd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getDay();
+  }
+  return { label: "下一交易日", at: atMinute(T_AUCTION, offset) };
+}
+
+/** 倒计时文本：一天内 HH:MM:SS，超过一天带天数（周末会是「2天 09:12:00」这种）。 */
+export function countdownText(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const day = Math.floor(total / 86400);
+  const h = pad(Math.floor((total % 86400) / 3600));
+  const m = pad(Math.floor((total % 3600) / 60));
+  const s = pad(total % 60);
+  return day > 0 ? `${day}天 ${h}:${m}:${s}` : `${h}:${m}:${s}`;
+}
+
+/**
  * 根据交易阶段给出建议的轮询间隔（毫秒）。
  * 0 表示不自动轮询，只保留手动刷新。
- */
-export function pollIntervalFor(phase: MarketPhase): number {
+ */export function pollIntervalFor(phase: MarketPhase): number {
   switch (phase) {
     case "trading":
       return 15000;   // 交易中：15 秒

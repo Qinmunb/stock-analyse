@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, ListFilter, RefreshCw, Trash2, X } from "lucide-react";
 import { useMyWatch } from "@/hooks/useMyWatch";
 import { fmtAmount, fmtPct, fmtPrice, tone } from "@/lib/market";
+import { onPageVisible, pageHidden } from "@/lib/page-visibility";
 import StockPicker from "./StockPicker";
 import KlinePanel from "./KlinePanel";
 
@@ -49,9 +50,16 @@ export default function MyWatchPanel() {
   const [hoverCode, setHoverCode] = useState<string | null>(null);
 
   // 交易时段内每分钟自己刷一遍价：自选是"看一眼"的场景，不该让用户手动点刷新。
+  // 后台标签页跳过，回前台立即补一次，避免切回来看到旧价。
   useEffect(() => {
-    const t = setInterval(() => void reload(), 60_000);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      if (!pageHidden()) void reload();
+    }, 60_000);
+    const off = onPageVisible(() => void reload());
+    return () => {
+      clearInterval(t);
+      off();
+    };
   }, [reload]);
 
   async function handleRemove(code: string) {

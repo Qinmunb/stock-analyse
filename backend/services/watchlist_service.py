@@ -141,6 +141,12 @@ STOCK_MA_HOLD_DAYS = 3       # 需要连续站上的交易日数
 # 条件 D（2026-10-25 新增）：低价股口径
 PRICE_CAP = 20.0             # 现价不超过 20 元
 
+# 方案三（2026-10-28 新增）：六条件 · 周涨幅温和口径
+WEEK_GAIN_CAP = 30.0         # 近 5 个交易日累计涨幅不超过 +30%
+WEEK_DROP_LIMIT = -15.0      # 近 5 个交易日累计跌幅不超过 -15%，即 change_5d >= -15
+WEEK_PRICE_CAP = 15.0        # 现价严格小于 15 元
+WEEK_AMOUNT_MIN = 5e8        # 近日成交额 > 5 亿元；「近日」= universe 快照的最新交易日
+
 STREAK_DAYS = 2              # 板块连续收涨天数（board_ref 展示用）
 
 # 条件 C：板块不跌破 10 日线
@@ -462,6 +468,8 @@ def _fetch_universe() -> dict[str, dict[str, Any]]:
                 "change_pct": _opt_float(row.get("changepercent")),
                 "turnover_rate": _opt_float(row.get("turnoverratio")),
                 "market_cap": _num(market_cap * SINA_MKTCAP_UNIT) if market_cap is not None else None,
+                # 新浪 hs_a 列表的 amount 单位为「元」，对应快照的最新交易日（方案三条件⑥的「近日」）
+                "amount": _num(_opt_float(row.get("amount"))),
             }
     return universe
 
@@ -1168,6 +1176,15 @@ def _empty_groups() -> dict[str, Any]:
             "count": 0,
             "items": [],
         },
+        "picks_week": {
+            "label": "六条件 · 周涨幅温和口径",
+            "hint": (
+                "五日内涨停 · 近一周累计涨幅不超过 +30% · 近一周累计跌幅不超过 15% · "
+                "所属板块在 10 日线上方 · 现价 <15 元 · 近日成交额 >5 亿元"
+            ),
+            "count": 0,
+            "items": [],
+        },
         "board_ref": {
             "label": "板块参考",
             "hint": "近期不破 10 日线的行业板块，按离 10 日线的距离排序",
@@ -1178,7 +1195,7 @@ def _empty_groups() -> dict[str, Any]:
 
 
 def _empty_funnel() -> dict[str, Any]:
-    """两套筛选的收敛漏斗：每一步剩下多少只，让筛选结果可解释。"""
+    """三套筛选的收敛漏斗：每一步剩下多少只，让筛选结果可解释。"""
     return {
         # 方案一（原有三条件，板块口径）
         "universe": 0,        # 全市场样本
@@ -1191,6 +1208,11 @@ def _empty_funnel() -> dict[str, Any]:
         # 方案二（2026-10-25 新增四条件，均线低价口径）
         "ma5_hold": 0,        # ③ 近 3 日收盘不破 5 日线
         "price_cap": 0,       # ④ 现价 ≤ 20 元 = 最终
+        # 方案三（2026-10-28 新增六条件，周涨幅温和口径；① 复用 limit_up）
+        "week_band": 0,       # ②③ 周累计涨跌幅在 [-15%, +30%] 区间
+        "week_board": 0,      # ④ 所属板块在 10 日线上方（截至昨收）
+        "week_price": 0,      # ⑤ 现价 < 15 元
+        "week_amount": 0,     # ⑥ 近日成交额 > 5 亿元 = 最终
     }
 
 
@@ -1258,6 +1280,8 @@ def _build_limit_up_items(
                 "streak": int(last.get("streak") or 1),
                 "turnover_rate": _round2(turnover_rate),
                 "market_cap": _num(market_cap),
+                # 成交额（元）只有 universe 快照里有，随候选行带出供方案三条件⑥使用
+                "amount": _num(quote.get("amount")),
                 "limit_up_pct": _round2(last.get("change_pct")),
                 # 主力净流入暂无可用数据源（push2 全域被重置），契约允许 null
                 "main_inflow": None,
@@ -1280,7 +1304,7 @@ def _make_pick_row(
     board_name: str,
     price: float | None,
 ) -> dict[str, Any]:
-    """picks 行的公共拼装：两套筛选共用一套字段结构。"""
+    """picks 行的公共拼装：三套筛选共用一套字段结构。"""
     live_gap = board.get("live_gap_pct")
     live_above = board.get("above_ma10_live")
     return {
@@ -1301,6 +1325,8 @@ def _make_pick_row(
         # 条件 B 明细
         "change_3d": _round2(change_3d),
         "change_5d": _round2(stat.get("change_5d")),
+        # 成交额（元，universe 快照的最新交易日）：方案三条件⑥用，其余方案作参考列
+        "amount": row.get("amount"),
         # 均线参考（方案二的③；方案一的行里作附加参考）
         "ma5_hold_3d": stat.get("ma5_hold_3d"),
         # 板块明细：gap/hold 是「截至昨收」的正式口径
@@ -1443,6 +1469,76 @@ def _build_picks_ma5(
     return picks
 
 
+def _build_picks_week(
+    limit_up_items: list[dict[str, Any]],
+    klines: dict[str, dict[str, Any]],
+    funnel: dict[str, Any],
+    stock_boards: dict[str, str],
+    board_index: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    方案三（2026-10-28 新增六条件，周涨幅温和口径）。
+
+      ① 五日内涨停过（与方案一/二共用条件①，直接复用 limit_up_items）
+      ② 近 5 个交易日累计涨幅不超过 +30%   -> change_5d <= WEEK_GAIN_CAP
+      ③ 近 5 个交易日累计跌幅不超过 -15%   -> change_5d >= WEEK_DROP_LIMIT
+      ④ 所属板块运行在 10 日线上方（与方案一同一谓词 board["above_ma10"]，截至昨收口径）
+      ⑤ 现价 < 15 元（严格小于）
+      ⑥ 近日成交额 > 5 亿元（「近日」= universe 快照的最新交易日）
+
+    缺数据（change_5d / 价格 / amount 为 None）一律不入选，与既有原则一致。
+    """
+    picks: list[dict[str, Any]] = []
+    passed_band = 0
+    passed_board = 0
+    passed_price = 0
+
+    for row in limit_up_items:
+        code = row["code"]
+        stat = klines.get(code) or {}
+        change_5d = stat.get("change_5d")
+        # ---- 条件②③：周涨跌幅落在 [-15%, +30%] 区间 ----
+        if change_5d is None or not (WEEK_DROP_LIMIT <= change_5d <= WEEK_GAIN_CAP):
+            continue
+        passed_band += 1
+
+        # ---- 条件④：板块不破 10 日线（复用方案一的 above_ma10 判定） ----
+        board_name = stock_boards.get(code) or ""
+        board = board_index.get(board_name) if board_name else None
+        if not board or not board.get("above_ma10"):
+            continue
+        passed_board += 1
+
+        # ---- 条件⑤：现价严格小于 15 元（实时价缺则退昨收；都没有不入选） ----
+        price = row.get("price") or stat.get("close")
+        if price is None or price >= WEEK_PRICE_CAP:
+            continue
+        passed_price += 1
+
+        # ---- 条件⑥：近日成交额 > 5 亿元 ----
+        amount = row.get("amount")
+        if amount is None or amount <= WEEK_AMOUNT_MIN:
+            continue
+
+        picks.append(
+            _make_pick_row(row, stat, stat.get("change_3d"), board, board_name, price)
+        )
+
+    funnel["week_band"] = passed_band
+    funnel["week_board"] = passed_board
+    funnel["week_price"] = passed_price
+    funnel["week_amount"] = len(picks)
+    # 排序：成交额降序（资金关注度优先）-> 涨停越近越靠前 -> 代码兜底保证稳定
+    picks.sort(
+        key=lambda r: (
+            -(r.get("amount") or 0.0),
+            r.get("days_since_limit_up") or 0,
+            r["code"],
+        )
+    )
+    return picks
+
+
 def _build_result(
     trade_date: str,
     generated_at: str,
@@ -1463,6 +1559,7 @@ def _build_result(
     limit_up_items = _build_limit_up_items(pools, limit_up_dates, universe)
     picks, funnel = _build_picks(limit_up_items, klines, universe, stock_boards, board_index)
     picks_ma5 = _build_picks_ma5(limit_up_items, klines, funnel, stock_boards, board_index)
+    picks_week = _build_picks_week(limit_up_items, klines, funnel, stock_boards, board_index)
 
     # 方案一按「板块今天盘中是否已破位」把入选股分成两组：
     # 右边那组不是被删除，而是单独挂出来提醒 —— 它们昨天收盘时确实符合三条件，
@@ -1477,6 +1574,8 @@ def _build_result(
     groups["picks_live_broken"]["items"] = live_broken
     groups["picks_ma5"]["count"] = len(picks_ma5)
     groups["picks_ma5"]["items"] = picks_ma5
+    groups["picks_week"]["count"] = len(picks_week)
+    groups["picks_week"]["items"] = picks_week
     groups["board_ref"]["count"] = len(boards)
     groups["board_ref"]["items"] = boards
     groups["board_ref"]["scanned"] = boards_scanned

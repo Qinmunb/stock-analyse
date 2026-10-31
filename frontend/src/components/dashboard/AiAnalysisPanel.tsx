@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -20,8 +20,15 @@ import {
   Wallet,
   XCircle,
 } from "lucide-react";
-import type { NewsAnalysis } from "@/types";
+import type { NewsAnalysis, NewsSectorLink } from "@/types";
 import type { FetchPhase } from "@/hooks/useNewsData";
+import type { ClusteredNewsItem } from "@/lib/news-cluster";
+import { matchEvidence, linkTimeLabel } from "@/lib/evidence-link";
+import {
+  getNewsSnapshot,
+  subscribeNewsSnapshot,
+  requestNewsHighlight,
+} from "@/lib/news-store";
 
 interface Props {
   analysis: NewsAnalysis | null;
@@ -93,10 +100,43 @@ function Section({
   );
 }
 
+/**
+ * 结论行 → 原始新闻的可点证据 chip（纯客户端匹配，不改后端与 prompt）。
+ * 匹配不上就不渲染——产品第一原则是结论必须能与来源对应，绝不硬凑链接。
+ * 点击后向 news-store 发高亮请求：NewsFeed 负责切回能看见该条目的页签，
+ * NewsCard 负责滚动定位并做 1.6s 的背景淡入淡出。
+ */
+function EvidenceChips({ row, items }: { row: NewsSectorLink; items: ClusteredNewsItem[] }) {
+  const links = matchEvidence(row, items);
+  if (!links.length) return null;
+  return (
+    <div className="chips" style={{ marginTop: 8, display: "flex", flexWrap: "wrap", gap: 6 }}>
+      {links.map((link) => {
+        const time = linkTimeLabel(link.time);
+        return (
+          <button
+            key={`${link.kind}-${link.id}`}
+            type="button"
+            className="chip chip-sm"
+            style={{ cursor: "pointer" }}
+            title="点击定位到快报中的对应新闻"
+            onClick={() => requestNewsHighlight(link.id)}
+          >
+            {link.kind === "evidence" ? "证据" : "相关"} · {link.source || "未知来源"}
+            {time ? ` ${time}` : ""}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
   // 完整报告默认折叠（2026-10-24）：15 个小节全铺开有 1.2 万 px 高，
   // 盘前页只要「结论 + 综合研判」就能决策，其余按需展开。
   const [expanded, setExpanded] = useState(false);
+  // 聚类后的新闻快照：结论行的证据 chip 用它做匹配（page.tsx 不可改，走 store 订阅）
+  const snapshot = useSyncExternalStore(subscribeNewsSnapshot, getNewsSnapshot, getNewsSnapshot);
   const mode = analysis?.analysis_mode;
   const analyzing = loading && phase === "analyzing";
 
@@ -296,6 +336,7 @@ export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
                       </div>
                       {text(row.evidence) && <p className="linkage-evidence">证据：{text(row.evidence)}</p>}
                       {text(row.note) && <p className="linkage-note">{text(row.note)}</p>}
+                      <EvidenceChips row={row} items={snapshot.items} />
                     </li>
                   ))}
                 </ul>
