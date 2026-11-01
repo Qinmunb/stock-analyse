@@ -90,7 +90,7 @@ export default function QuoteTape() {
         title={health === null ? "正在检测后端服务" : health ? "后端服务在线" : "后端服务未连接，数据可能是本地快照"}
       >
         <i />
-        {health === null ? "检测中" : health ? "服务在线" : "服务未连接"}
+        <span className="tape-health-txt">{health === null ? "检测中" : health ? "服务在线" : "服务未连接"}</span>
       </span>
     </div>
   );

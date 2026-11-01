@@ -90,6 +90,9 @@ WATCHLIST_CACHE = Path.home() / ".stock_news_watchlist.json"
 WATCHLIST_TTL = 1800        # 进程内缓存 TTL（秒）
 WATCHLIST_DISK_TTL = 43200  # 磁盘缓存最长复用时长（秒，12 小时）
 
+# AI 精选批次（含次日验证结果）落盘：正确率要跨天累计，不能随进程丢。
+AI_PICKS_CACHE = Path.home() / ".stock_ai_picks.json"
+
 # 新闻包也落盘：重启后端不该让「获取新闻」退回冷抓取（冷抓约 15 秒）。
 # 只复用当天的包，隔天的直接丢弃——新闻时效性以天为单位。
 NEWS_CACHE = Path.home() / ".stock_news_news.json"

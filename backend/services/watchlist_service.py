@@ -1774,6 +1774,18 @@ def _scan(force: bool = False) -> dict[str, Any]:
     )
     if not universe:
         result["error"] = "全市场快照获取失败，现价/换手率/市值可能缺失"
+
+    # 次日验证钩子：今天这份快照的 change_pct 就是「昨日选股」的次日涨跌。
+    # 验证失败绝不能影响扫描产物本身，所以整段吞掉只打日志。
+    try:
+        from services import ai_pick_service
+
+        validated = ai_pick_service.auto_validate(trade_date, universe)
+        if validated:
+            print(f"  [AiPick] 已验证 {validated} 个批次的次日表现")
+    except Exception as exc:  # noqa: BLE001
+        print(f"  [AiPick] 次日验证跳过: {exc}")
+
     return result
 
 

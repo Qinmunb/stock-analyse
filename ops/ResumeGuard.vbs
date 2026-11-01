@@ -14,7 +14,7 @@ py = sh.ExpandEnvironmentStrings("%STOCK_PYTHON_BIN%")
 If py = "%STOCK_PYTHON_BIN%" Or py = "" Then
   py = "C:\Users\dell\AppData\Local\Programs\Python\Python310\python.exe"
 End If
-sh.Environment("STOCK_PYTHON_BIN") = py
-sh.Environment("STOCK_NODE_BIN") = node
-sh.Environment("STOCK_PROJECT_ROOT") = root
+sh.Environment("Process")("STOCK_PYTHON_BIN") = py
+sh.Environment("Process")("STOCK_NODE_BIN") = node
+sh.Environment("Process")("STOCK_PROJECT_ROOT") = root
 sh.Run """" & node & """ """ & root & "\ops\resume-guard.cjs""", 0, False

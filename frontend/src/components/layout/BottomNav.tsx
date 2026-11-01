@@ -3,25 +3,27 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Bell, Bookmark, NotebookPen, TrendingUp, UserRound, X } from "lucide-react";
+import { Bell, Bookmark, LayoutGrid, NotebookPen, SlidersHorizontal, TrendingUp, UserRound, X } from "lucide-react";
 import ThemePicker from "./ThemePicker";
 import { useInstallPrompt } from "@/hooks/useInstallPrompt";
 
 // 手机端底部主导航。
 //
 // 为什么另做一个而不是复用顶栏：单手拇指区只在屏幕下方三分之一，顶部导航在
-// 6 寸以上的机器上够不到。而顶栏在 ≤560px 已经只剩三个窄标签，和底部条重复。
-// 所以：底部条在 ≤820px 出现，顶栏在 ≤560px 隐藏标签只留品牌 —— 两边分工不叠加。
+// 6 寸以上的机器上够不到。而顶栏在 ≤560px 已经只剩品牌，和底部条不重复。
 //
-// 2026-10-24 参考同花顺：第 5 个页签「我的」是弹层按钮——顶栏在手机上已经
-// 窄得放不下账号/主题/退出，全部收进这个底部弹层，顶栏只留品牌 + 主题图标。
-// 路由页签：盘前 / 自选 / 筛选 / 板块（筛选 2026-10-24 从自选页拆出）。
+// 页签 = 全部六个路由页 + 「我的」弹层按钮。曾经只放 4 个页签、把筛选/板块
+// 收进「我的」弹层，实测用户找不到（"筛选居然在我的里面"）——底部条是手机上
+// 唯一的主导航，功能页一个都不能藏。7 个页签在 390px 上每格 55px，仍高于
+// 44px 的触控下限；更窄的机器靠两字标签 + 小图标撑住。
 //
-// 选中态是金色 + 一条短横线 + 字重，三重编码，不靠颜色单独表意。
+// 选中态是强调色 + 一条短横线 + 字重，三重编码，不靠颜色单独表意。
 
 const TABS = [
   { href: "/", label: "盘前", icon: NotebookPen },
   { href: "/watchlist", label: "自选", icon: Bookmark },
+  { href: "/screen", label: "筛选", icon: SlidersHorizontal },
+  { href: "/sectors", label: "板块", icon: LayoutGrid },
   { href: "/alerts", label: "预警", icon: Bell },
   { href: "/review", label: "复盘", icon: TrendingUp },
 ] as const;
@@ -80,10 +82,9 @@ function MeSheet({ onClose }: { onClose: () => void }) {
         <div className="me-rows">
           <div className="me-row">
             <span className="me-label">页面</span>
+            {/* 筛选 / 板块已经在底部页签里，这里只留没有页签的简报 */}
             <span className="me-value me-links">
               <Link href="/brief">盘前简报</Link>
-              <Link href="/screen">盘后筛选</Link>
-              <Link href="/sectors">板块监测</Link>
             </span>
           </div>
           <div className="me-row">

@@ -1,9 +1,11 @@
 "use client";
 
-import { Activity, AlertTriangle, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { Activity, AlertTriangle, ChevronDown, RefreshCw } from "lucide-react";
 import { useWatchlist } from "@/hooks/useWatchlist";
 import { fmtAmount, fmtPct, tone } from "@/lib/market";
 import WatchAddButton from "@/components/watch/WatchAddButton";
+import AiPicksPanel from "@/components/screen/AiPicksPanel";
 import type { WatchBoard, WatchPick, WatchlistResult } from "@/types";
 
 /**
@@ -232,6 +234,63 @@ function StreakBar({ streak }: { streak: number }) {
   );
 }
 
+/* ---------- 可折叠分组 ----------
+   每套口径的名单动辄几十行，平铺时想看下一套条件要滚很久。
+   组头做成按钮：折叠态只留一行「口径名 + 条件摘要 + 前几只票 + 数量」，
+   展开才渲染漏斗与表格 —— 不渲染而不是 display:none，
+   几十行的表格 DOM 不必常驻，滚动和查找都轻。 */
+function Group({
+  id,
+  name,
+  hint,
+  count,
+  warn = false,
+  open,
+  onToggle,
+  preview = [],
+  children,
+}: {
+  id: string;
+  name: string;
+  hint?: string;
+  count: number;
+  warn?: boolean;
+  open: boolean;
+  onToggle: () => void;
+  preview?: string[];
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`watch-group ${warn ? "broken" : ""} ${open ? "open" : ""}`}>
+      <button
+        type="button"
+        className="watch-group-head"
+        aria-expanded={open}
+        aria-controls={`${id}-body`}
+        onClick={onToggle}
+        title={open ? "收起名单与漏斗" : "展开名单与漏斗"}
+      >
+        <span className={`dot ${warn ? "warn" : ""}`} />
+        <span className="g-name">{name}</span>
+        <span className="g-hint">{hint}</span>
+        {!open && preview.length > 0 && (
+          <span className="g-preview">
+            {preview.slice(0, 4).join(" / ")}
+            {count > preview.length ? ` 等 ${count} 只` : ""}
+          </span>
+        )}
+        <span className="g-cnt">{count}</span>
+        <ChevronDown className="g-chev" aria-hidden />
+      </button>
+      {open && (
+        <div className="watch-group-body" id={`${id}-body`}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ---------- 页面 ---------- */
 
 export default function ScreenPage() {
@@ -241,6 +300,14 @@ export default function ScreenPage() {
   const picksMa5 = data?.picks_ma5;
   const picksWeek = data?.picks_week;
   const boards = data?.board_ref;
+
+  // 折叠状态：口径组默认全收起，先给一屏总览；AI 精选默认展开（这页的主动作）
+  const [open, setOpen] = useState<Record<string, boolean>>({ ai: true });
+  const toggle = (id: string) => setOpen((cur) => ({ ...cur, [id]: !cur[id] }));
+  const GROUP_IDS = ["ai", "picks", "ma5", "week", "broken", "boards"];
+  const anyOpen = GROUP_IDS.some((id) => open[id]);
+  // AI 精选组头上的数量由面板回传（批次可能还不存在，不能写死 5）
+  const [aiCount, setAiCount] = useState(0);
 
   return (
     <div className="page-wrap">
@@ -331,6 +398,14 @@ export default function ScreenPage() {
                 </div>
                 <span className="cnt">{picks?.count ?? 0}</span>
                 <div className="acts">
+                  <button
+                    className="ghost-btn"
+                    onClick={() =>
+                      setOpen(anyOpen ? {} : Object.fromEntries(GROUP_IDS.map((id) => [id, true])))
+                    }
+                  >
+                    {anyOpen ? "收起全部" : "展开全部"}
+                  </button>
                   <span className="page-head-time">生成于 {data.generated_at || "—"}</span>
                 </div>
               </div>
@@ -353,13 +428,26 @@ export default function ScreenPage() {
                 </span>
               </div>
 
-              <div className="watch-group">
-                <div className="watch-group-head">
-                  <span className="dot" />
-                  <span className="g-name">{picks?.label || "同时满足三条件"}</span>
-                  <span className="g-hint">{picks?.hint || ""}</span>
-                  <span className="g-cnt">{picks?.count ?? 0}</span>
-                </div>
+              <Group
+                id="ai"
+                name="AI 精选 · 次日验证"
+                hint="从三套口径的条件池里选 5 只次日买入候选，自动入自选并逐日对账"
+                count={aiCount}
+                open={!!open.ai}
+                onToggle={() => toggle("ai")}
+              >
+                <AiPicksPanel onCount={setAiCount} />
+              </Group>
+
+              <Group
+                id="picks"
+                name={picks?.label || "同时满足三条件"}
+                hint={picks?.hint || ""}
+                count={picks?.count ?? 0}
+                open={!!open.picks}
+                onToggle={() => toggle("picks")}
+                preview={(picks?.items || []).map((s) => s.name)}
+              >
                 <PickTable
                   items={picks?.items || []}
                   emptyHint={
@@ -368,16 +456,18 @@ export default function ScreenPage() {
                       : undefined
                   }
                 />
-              </div>
+              </Group>
 
               {/* 方案二（2026-10-25 新增）：四条件 · 均线低价口径 */}
-              <div className="watch-group">
-                <div className="watch-group-head">
-                  <span className="dot" />
-                  <span className="g-name">{picksMa5?.label || "四条件 · 均线低价口径"}</span>
-                  <span className="g-hint">{picksMa5?.hint || "涨停 + 回调 + 3 日不破 5 日线 + 现价 ≤20 元"}</span>
-                  <span className="g-cnt">{picksMa5?.count ?? 0}</span>
-                </div>
+              <Group
+                id="ma5"
+                name={picksMa5?.label || "四条件 · 均线低价口径"}
+                hint={picksMa5?.hint || "涨停 + 回调 + 3 日不破 5 日线 + 现价 ≤20 元"}
+                count={picksMa5?.count ?? 0}
+                open={!!open.ma5}
+                onToggle={() => toggle("ma5")}
+                preview={(picksMa5?.items || []).map((s) => s.name)}
+              >
                 <Funnel steps={[
                   { key: "m1", label: "① 五日内涨停", value: data.funnel?.limit_up ?? 0, note: "与方案一共用" },
                   { key: "m2", label: "② 三日回调 ≤ 10%", value: data.funnel?.pullback ?? 0, note: "与方案一共用" },
@@ -385,18 +475,20 @@ export default function ScreenPage() {
                   { key: "m4", label: "④ 现价 ≤ 20 元", value: data.funnel?.price_cap ?? 0, note: "低价股口径" },
                 ]} />
                 <PickTable items={picksMa5?.items || []} />
-              </div>
+              </Group>
 
               {/* 方案三（2026-10-28 新增）：六条件 · 周涨幅温和口径 */}
-              <div className="watch-group">
-                <div className="watch-group-head">
-                  <span className="dot" />
-                  <span className="g-name">{picksWeek?.label || "六条件 · 周涨幅温和口径"}</span>
-                  <span className="g-hint">
-                    {picksWeek?.hint || "涨停 + 周涨幅≤+30% + 周跌幅≤15% + 板块在 10 日线上 + 现价<15 元 + 成交额>5 亿"}
-                  </span>
-                  <span className="g-cnt">{picksWeek?.count ?? 0}</span>
-                </div>
+              <Group
+                id="week"
+                name={picksWeek?.label || "六条件 · 周涨幅温和口径"}
+                hint={
+                  picksWeek?.hint || "涨停 + 周涨幅≤+30% + 周跌幅≤15% + 板块在 10 日线上 + 现价<15 元 + 成交额>5 亿"
+                }
+                count={picksWeek?.count ?? 0}
+                open={!!open.week}
+                onToggle={() => toggle("week")}
+                preview={(picksWeek?.items || []).map((s) => s.name)}
+              >
                 <Funnel steps={[
                   { key: "w0", label: "全市场", value: data.funnel?.universe ?? 0, note: "沪深 A 股" },
                   { key: "w1", label: "① 五日内涨停", value: data.funnel?.limit_up ?? 0, note: "与方案一/二共用" },
@@ -406,33 +498,36 @@ export default function ScreenPage() {
                   { key: "w5", label: "⑥ 成交额 > 5 亿", value: data.funnel?.week_amount ?? 0, note: "近日 = 快照最新交易日" },
                 ]} />
                 <PickTable items={picksWeek?.items || []} week />
-              </div>
+              </Group>
 
               {/* 板块当日已破位的那批：不删，单独挂出来提醒。
                   盘后口径下它们确实符合三条件，但今天板块已经跌到 10 日线下方。 */}
               {(data.picks_live_broken?.count ?? 0) > 0 && (
-                <div className="watch-group broken">
-                  <div className="watch-group-head">
-                    <span className="dot warn" />
-                    <span className="g-name">{data.picks_live_broken?.label}</span>
-                    <span className="g-hint">
-                      截至昨收符合三条件，但所属板块今天已跌破 10 日线
-                    </span>
-                    <span className="g-cnt">{data.picks_live_broken?.count ?? 0}</span>
-                  </div>
+                <Group
+                  id="broken"
+                  name={data.picks_live_broken?.label || "板块盘中已破位"}
+                  hint="截至昨收符合三条件，但所属板块今天已跌破 10 日线"
+                  count={data.picks_live_broken?.count ?? 0}
+                  warn
+                  open={!!open.broken}
+                  onToggle={() => toggle("broken")}
+                  preview={(data.picks_live_broken?.items || []).map((s) => s.name)}
+                >
                   <PickTable items={data.picks_live_broken?.items || []} live />
-                </div>
+                </Group>
               )}
 
-              <div className="watch-group">
-                <div className="watch-group-head">
-                  <span className="dot" />
-                  <span className="g-name">{boards?.label || "板块参考"}</span>
-                  <span className="g-hint">{boards?.hint || ""}</span>
-                  <span className="g-cnt">{boards?.count ?? 0}</span>
-                </div>
+              <Group
+                id="boards"
+                name={boards?.label || "板块参考"}
+                hint={boards?.hint || ""}
+                count={boards?.count ?? 0}
+                open={!!open.boards}
+                onToggle={() => toggle("boards")}
+                preview={(boards?.items || []).map((b) => b.name)}
+              >
                 <BoardTable items={boards?.items || []} />
-              </div>
+              </Group>
 
               {data.sources?.length > 0 && (
                 <p className="data-note">

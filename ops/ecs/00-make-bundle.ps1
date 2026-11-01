@@ -11,7 +11,12 @@
 param(
   [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [string]$OutZip = (Join-Path $env:USERPROFILE 'Desktop\stock-ecs-bundle.zip'),
-  [switch]$Prebuilt
+  [switch]$Prebuilt,
+  # UPDATE deploys must pass this: 20-deploy overwrites C:\StockMonitor\data with
+  # payload\data, so shipping the laptop users.db would wipe the server's accounts
+  # and watchlist. Only first-time deploys need the account DB in the bundle.
+  # (ASCII only: PS 5.1 reads BOM-less .ps1 as ANSI, Chinese here breaks parsing.)
+  [switch]$SkipUserDb
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,14 +62,18 @@ if (Test-Path $frontendEnv) { Copy-Item $frontendEnv (Join-Path $app 'frontend\.
 
 Write-Host 'Copying account DB...'
 $dataDir = Join-Path $payload 'data'
-New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
-$userDbDir = Join-Path $env:LOCALAPPDATA 'StockMonitor\data'
-if (Test-Path $userDbDir) {
-  Get-ChildItem $userDbDir -Filter 'users.db*' | ForEach-Object {
-    Copy-Item $_.FullName (Join-Path $dataDir $_.Name) -Force
-  }
+if ($SkipUserDb) {
+  Write-Host 'SkipUserDb: update bundle carries no account DB; server users.db untouched'
 } else {
-  Write-Warning "No users.db found at $userDbDir"
+  New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+  $userDbDir = Join-Path $env:LOCALAPPDATA 'StockMonitor\data'
+  if (Test-Path $userDbDir) {
+    Get-ChildItem $userDbDir -Filter 'users.db*' | ForEach-Object {
+      Copy-Item $_.FullName (Join-Path $dataDir $_.Name) -Force
+    }
+  } else {
+    Write-Warning "No users.db found at $userDbDir"
+  }
 }
 
 Write-Host 'Copying cloudflared + tunnel config...'

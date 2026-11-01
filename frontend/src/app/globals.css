@@ -1139,6 +1139,69 @@ small { font-size: 13.5px; }
 .watch-group-head .g-name { color: var(--gold); }
 .watch-group-head .g-hint { color: var(--ink-faint); letter-spacing: .04em; text-transform: none; }
 .watch-group-head .g-cnt { margin-left: auto; font-family: var(--serif); font-size: 22px; color: var(--gold-bright); letter-spacing: 0; }
+/* 组头是折叠按钮：整行可点，hover 给一层淡底反馈 */
+.watch-group-head {
+  width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left;
+  transition: background .18s;
+}
+.watch-group-head:hover { background: rgba(var(--accent-rgb), .05); }
+.watch-group-head:focus-visible { outline: 1px solid var(--gold); outline-offset: -2px; }
+.watch-group-head .g-chev {
+  flex: 0 0 auto; width: 16px; height: 16px; color: var(--ink-faint);
+  transition: transform .2s;
+}
+.watch-group.open .watch-group-head .g-chev { transform: rotate(180deg); }
+/* 折叠态的一行预览：前几只票名，超出省略 —— 不展开也能知道这组里有什么 */
+.watch-group-head .g-preview {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--sans); font-size: 13.5px; letter-spacing: 0; text-transform: none;
+  color: var(--ink-faint);
+}
+
+/* ---------- AI 精选 · 次日验证面板 ---------- */
+.ai-picks { padding: 16px 26px 20px; }
+.ai-picks-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ai-pick-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.ai-pick {
+  display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto;
+  gap: 4px 12px; align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--cell-line); border-radius: var(--r);
+  background: var(--panel); box-shadow: var(--shadow-1);
+}
+.ai-pick-idx { font-family: var(--mono); font-size: 13.5px; color: var(--ink-faint); }
+.ai-pick-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ai-pick-main b { display: flex; align-items: baseline; gap: 8px; font-size: 16px; font-weight: 600; }
+.ai-pick-main b small { font-family: var(--mono); font-size: 13.5px; color: var(--ink-faint); }
+.ai-pick-reason { font-size: 14px; line-height: 1.6; color: var(--ink-dim); }
+.ai-pick-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.ai-pick-side .num { font-size: 16px; font-variant-numeric: tabular-nums; }
+.ai-pick-side small { font-family: var(--mono); font-size: 13.5px; color: var(--ink-faint); }
+/* 模型信心：五颗点，与板块连涨条同一语言 */
+.ai-conf { display: inline-flex; gap: 3px; }
+.ai-conf i { width: 6px; height: 6px; border-radius: 50%; background: var(--scrollbar); }
+.ai-conf i.on { background: var(--gold); }
+.ai-val { margin-top: 14px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
+.ai-val-head { font-family: var(--mono); font-size: 13.5px; letter-spacing: .06em; color: var(--ink-dim); }
+.ai-val-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.ai-val-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; font-size: 14.5px; }
+.ai-mark { padding: 1px 8px; border-radius: var(--r-sm); font-size: 13.5px; }
+.ai-mark.ok { background: rgba(var(--up-rgb), .12); color: var(--up); }
+.ai-mark.bad { background: rgba(var(--down-rgb), .12); color: var(--down); }
+.ai-acc {
+  display: flex; align-items: baseline; gap: 12px; margin-top: 16px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--r); background: rgba(var(--accent-rgb), .06);
+}
+.ai-acc b { font-family: var(--serif); font-size: 30px; font-weight: var(--display-weight); color: var(--gold-bright); }
+.ai-acc span { font-size: 14px; color: var(--ink-dim); }
+.ai-history { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+.ai-history li { display: grid; grid-template-columns: 110px 60px 1fr; gap: 12px; font-family: var(--mono); font-size: 13.5px; color: var(--ink-faint); }
+@media (max-width: 700px) {
+  .ai-picks { padding: 14px 16px 16px; }
+  .ai-pick { grid-template-columns: minmax(0, 1fr) auto; }
+  .ai-pick-idx { display: none; }
+  .ai-conf { grid-column: 2; justify-self: end; }
+}
 
 /* 「板块盘中已破位」这一组：用警示色把它跟正常名单区分开。
    它不是废数据 —— 昨天收盘确实符合三条件，只是今天板块掉下均线了。 */
@@ -1230,13 +1293,23 @@ small { font-size: 13.5px; }
   .b-7, .b-8, .b-9, .b-12 { grid-column: span 6; }
   .b-4, .b-5, .b-6 { grid-column: span 3; }
   .ai-grid-3, .cross-grid, .scenario-grid { grid-template-columns: 1fr; }
+  /* 顶栏让位：821–1150 这条带上，品牌小字 + 用户名 + 宽松内边距
+     会把胶囊导航挤出视口（实测需要约 1200px），逐项收紧到能装下 */
+  .brand small { display: none; }
+  .nav-inner { gap: 14px; padding: 0 20px; }
+  .nav-link { padding: 7px 9px; font-size: 14px; gap: 6px; }
+  .nav-link svg { width: 14px; height: 14px; }
+  .nav-user { padding-right: 4px; }
+  .nav-user-name { display: none; }
 }
 @media (max-width: 1000px) {
   .page-wrap { padding: 0 24px 80px; }
   .masthead { margin: 0 -24px; }
   .masthead-inner { padding: 60px 24px 52px; }
   .masthead-stats { margin: 32px 24px 40px; }
-  .nav-inner { padding: 0 24px; gap: 28px; }
+  .nav-inner { padding: 0 20px; gap: 14px; }
+  /* 「盘中监测」与导航里的「板块」同指向 /sectors，窄带里留一个就够 */
+  .nav-cta { display: none; }
   .work-grid, .sector-layout { grid-template-columns: 1fr; }
   .ai-grid-2 { grid-template-columns: 1fr; }
   .board-head, .board-main { grid-template-columns: 88px minmax(0, 1.4fr) 78px 92px minmax(0, 1.1fr); }
@@ -1819,14 +1892,26 @@ a, button, [role="button"], label, input, select, textarea {
   }
   :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td::before {
     content: attr(data-label); flex: 0 0 auto; margin-right: auto;
-    font-family: var(--mono); font-size: 13.5px; letter-spacing: .14em;
+    font-family: var(--mono); font-size: 13.5px; letter-spacing: .06em;
     text-transform: uppercase; color: var(--ink-faint); white-space: nowrap;
   }
   /* 没有 data-label 的表（或个别遗漏的单元格）优雅降级：只显示数值 */
   :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td:not([data-label]) { display: block; }
   :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td:not([data-label])::before { content: none; }
-  /* 首列（证券 / 板块）占据整行做卡片标题 */
-  :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td:first-child { grid-column: 1 / -1; }
+  /* 卡片头：名称/代码占左两行高，现价与涨跌幅叠在右侧放大 —— 扫一眼先看这两样，
+     其余指标落在下面做次级「标签: 值」对。原来九个字段同权重平铺，手机上读不出主次。 */
+  :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td:first-child {
+    grid-column: 1; grid-row: 1 / 3; align-self: center;
+  }
+  :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td:nth-child(2),
+  :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td:nth-child(3) {
+    grid-column: 2; justify-content: flex-end; text-align: right;
+  }
+  :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td:nth-child(2) { grid-row: 1; font-size: 19px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td:nth-child(3) { grid-row: 2; font-size: 16px; font-variant-numeric: tabular-nums; }
+  /* 头部的两个数值自带语义（价格 / 带符号涨跌），标签是噪音，去掉 */
+  :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td:nth-child(2)::before,
+  :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td:nth-child(3)::before { content: none; }
   /* 整行都是说明文字的空态 / colSpan 单元格 */
   :is(.table-scroll, .bcell, .maker-grid, .watch-panel) table:has(td[data-label]) td[colspan] { grid-column: 1 / -1; display: block; }
 
@@ -2502,7 +2587,9 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
     bottom: 0;
     z-index: 55;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));    /* 刘海屏底部指示条：不垫这块 padding，最后一行会被系统条压住 */
+    /* 七个页签 = 六个功能页 + 我的。390px 上每格 55px，仍高于 44px 触控下限；
+       功能页一个都不藏进弹层（藏了用户就找不到了）。 */
+    grid-template-columns: repeat(7, minmax(0, 1fr));    /* 刘海屏底部指示条：不垫这块 padding，最后一行会被系统条压住 */
     padding-bottom: env(safe-area-inset-bottom, 0px);
     /* 实底色而不是半透明 + blur：部分安卓 WebView / 低端机 / 无 GPU 合成时
        backdrop-filter 会被忽略，半透明底会让正文从字缝里透出来（顶栏同款处理）。 */
@@ -2515,17 +2602,17 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 2px;
     min-height: 56px;
-    padding: 7px 4px 8px;
+    padding: 6px 2px 7px;
     color: var(--ink-faint);
     text-decoration: none;
     font-family: var(--mono);
     font-size: 13.5px;
-    letter-spacing: .1em;
+    letter-spacing: .04em;
     transition: color .16s;
   }
-  .bnav-item svg { width: 19px; height: 19px; }
+  .bnav-item svg { width: 18px; height: 18px; }
   .bnav-item.active { color: var(--gold-bright); }
   /* 选中标记：一条短横线，不单靠颜色 */
   .bnav-item.active::before {
@@ -2534,7 +2621,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
     top: 0;
     left: 50%;
     transform: translateX(-50%);
-    width: 26px;
+    width: 20px;
     height: 2px;
     background: var(--gold-bright);
   }
@@ -3357,12 +3444,12 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
     line-height: 1.25;
     max-width: 100%;
   }
-  .mw-cd { font-size: 13px; line-height: 1.2; }
+  .mw-cd { font-size: 13.5px; line-height: 1.2; }
 
   .mw-c-price { font-size: 16px; }
   .mw-c-pct { flex-direction: column; align-items: flex-end; gap: 0; }
   .mw-c-pct b { font-size: 16px; line-height: 1.25; }
-  .mw-c-pct small { font-size: 13px; line-height: 1.2; }
+  .mw-c-pct small { font-size: 13.5px; line-height: 1.2; }
   .mw-c-amount,
   .mw-c-turnover,
   .mw-c-cap { display: none; }
@@ -3373,7 +3460,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   .mw-confirm-yes,
   .mw-confirm-no {
     padding: 6px 7px;
-    font-size: 13px;
+    font-size: 13.5px;
     letter-spacing: 0;
   }
 
@@ -3400,7 +3487,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
     gap: 1px;
   }
   .picker-row-id b { font-size: 16px; line-height: 1.25; max-width: 100%; }
-  .picker-row-id small { font-size: 13px; line-height: 1.2; }
+  .picker-row-id small { font-size: 13.5px; line-height: 1.2; }
   .picker-row-price { font-size: 16px; }
   .picker-row-pct { font-size: 16px; }
   .picker-empty { padding: 22px 16px 24px; font-size: 15px; }
@@ -3486,12 +3573,12 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 18px;
+  min-width: 22px;
+  height: 20px;
   padding: 0 5px;
   background: var(--gold);
   color: var(--accent-contrast);
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -3633,7 +3720,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
     min-width: 0;
   }
   .mw-stat-num { font-size: 18px; }
-  .mw-stat-lbl { font-size: 13px; }
+  .mw-stat-lbl { font-size: 13.5px; }
   .mw-add-btn {
     margin-left: 0;
     padding: 8px 10px;
@@ -3763,7 +3850,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 .kline-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kline-kicker {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 13.5px;
   letter-spacing: .14em;
   text-transform: uppercase;
   color: var(--ink-faint);
@@ -3797,7 +3884,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   background: transparent;
   color: var(--ink-dim);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 13.5px;
   letter-spacing: .06em;
   cursor: pointer;
 }
@@ -3837,7 +3924,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   gap: 16px;
   margin-top: 8px;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 13.5px;
   letter-spacing: .06em;
   color: var(--ink-faint);
 }
@@ -3861,7 +3948,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 }
 .kline-facts dt {
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 13.5px;
   letter-spacing: .12em;
   color: var(--ink-faint);
 }
@@ -3931,7 +4018,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   /* 手机上 6 列太挤：开卡信息改 3 列两行 */
   .kline-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .kline-facts dd { font-size: 14px; }
-  .kline-legend { gap: 12px; font-size: 12.5px; }
+  .kline-legend { gap: 12px; font-size: 13.5px; }
   .kline-svg-wrap { margin: 0 -16px; border-left: 0; border-right: 0; }
   /* 名称格在手机上要够大，指头点得中 */
   .mw-name-btn { min-height: 40px; justify-content: flex-start; }
@@ -3949,7 +4036,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 .tp { position: relative; display: inline-flex; }
 .tp-btn {
   display: inline-flex; align-items: center; gap: 7px;
-  min-height: 44px; padding: 0 12px;
+  min-height: 44px; padding: 0 12px; white-space: nowrap;
   border: 1px solid var(--line-soft); background: transparent; color: var(--ink-faint);
   font-family: var(--mono); font-size: 13.5px; letter-spacing: .12em;
   transition: color .2s, border-color .2s;
@@ -4091,15 +4178,14 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
     min-height: 68px;
     background: var(--panel); color: var(--ink-dim);
     text-decoration: none;
-    font-family: var(--mono); font-size: 12.5px; letter-spacing: .08em;
+    font-family: var(--mono); font-size: 13.5px; letter-spacing: .08em;
     transition: color .16s, background .16s;
   }
   .m-tile:active { background: var(--panel2); color: var(--gold-bright); }
   .m-tile svg { width: 21px; height: 21px; color: var(--gold); }
 
-  /* ---- 3. 底部导航 5 页签 + 「我的」弹层 ---- */
-  .bnav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  /* 第 4 页签是 <button>：重置浏览器默认外观，补齐与 Link 相同的版式 */
+  /* ---- 3. 底部导航 7 页签 + 「我的」弹层（列数在 ≤820 已定，这里只补 button 重置） ---- */
+  /* 第 7 页签是 <button>：重置浏览器默认外观，补齐与 Link 相同的版式 */
   button.bnav-item {
     background: transparent; border: 0; cursor: pointer;
     font-family: var(--mono); font-size: 13.5px; letter-spacing: .1em;
@@ -4321,7 +4407,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 
 .page-sub { margin-top: 10px; max-width: 760px; font-size: 15.5px; line-height: 1.75; color: var(--ink-dim); }
 .brief-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.brief-saved { font-family: var(--mono); font-size: 13px; color: var(--gold); }
+.brief-saved { font-family: var(--mono); font-size: 13.5px; color: var(--gold); }
 
 .brief-sheet {
   margin-top: 22px;
@@ -4337,8 +4423,8 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   opacity: .7;
 }
 .brief-sheet-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
-.brief-brand { font-family: var(--mono); font-size: 13px; letter-spacing: .22em; color: var(--gold); }
-.brief-date { margin-top: 8px; font-family: var(--mono); font-size: 13px; color: var(--ink-faint); }
+.brief-brand { font-family: var(--mono); font-size: 13.5px; letter-spacing: .22em; color: var(--gold); }
+.brief-date { margin-top: 8px; font-family: var(--mono); font-size: 13.5px; color: var(--ink-faint); }
 .brief-stance {
   font-family: var(--serif); font-size: 27px; line-height: 1;
   padding: 12px 16px; border: 1px solid currentColor;
@@ -4356,12 +4442,12 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 }
 .brief-metric { padding: 14px 16px; border-right: 1px solid var(--line-soft); }
 .brief-metric:last-child { border-right: 0; }
-.brief-metric span { display: block; font-family: var(--mono); font-size: 12.5px; letter-spacing: .12em; color: var(--ink-faint); }
+.brief-metric span { display: block; font-family: var(--mono); font-size: 13.5px; letter-spacing: .12em; color: var(--ink-faint); }
 .brief-metric b { display: block; margin-top: 7px; font-size: 23px; font-weight: 500; }
-.brief-metric small { display: block; margin-top: 4px; font-size: 13px; color: var(--ink-faint); }
+.brief-metric small { display: block; margin-top: 4px; font-size: 13.5px; color: var(--ink-faint); }
 .brief-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 34px; margin-top: 24px; }
 .brief-block h3 {
-  font-family: var(--mono); font-size: 13px; letter-spacing: .18em;
+  font-family: var(--mono); font-size: 13.5px; letter-spacing: .18em;
   color: var(--gold); padding-bottom: 8px; border-bottom: 1px solid var(--line);
 }
 .brief-block ul { margin-top: 10px; display: flex; flex-direction: column; gap: 9px; }
@@ -4372,7 +4458,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 .brief-foot {
   display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
   margin-top: 26px; padding-top: 12px; border-top: 1px solid var(--line-soft);
-  font-family: var(--mono); font-size: 12.5px; color: var(--ink-faint);
+  font-family: var(--mono); font-size: 13.5px; color: var(--ink-faint);
 }
 .brief-sheet .up { color: var(--up); }
 .brief-sheet .down { color: var(--down); }
@@ -4384,7 +4470,7 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 }
 .alert-summary > div { padding: 14px 18px; border-right: 1px solid var(--line-soft); }
 .alert-summary > div:last-child { border-right: 0; }
-.alert-summary-label { display: block; font-family: var(--mono); font-size: 12.5px; letter-spacing: .14em; color: var(--ink-faint); }
+.alert-summary-label { display: block; font-family: var(--mono); font-size: 13.5px; letter-spacing: .14em; color: var(--ink-faint); }
 .alert-summary b { display: block; margin-top: 6px; font-size: 17px; font-weight: 500; color: var(--ink); }
 .alert-panel + .alert-panel { margin-top: 22px; }
 .alert-list { list-style: none; }
@@ -4396,22 +4482,22 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 }
 .alert-name { display: flex; flex-direction: column; gap: 3px; }
 .alert-name b { font-family: var(--serif); font-size: 18px; font-weight: 500; }
-.alert-name small { font-family: var(--mono); font-size: 12.5px; color: var(--ink-faint); letter-spacing: .1em; }
+.alert-name small { font-family: var(--mono); font-size: 13.5px; color: var(--ink-faint); letter-spacing: .1em; }
 .alert-quote { display: flex; flex-direction: column; gap: 3px; text-align: right; }
 .alert-quote span:first-child { font-size: 19px; color: var(--ink); }
 .alert-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .alert-badge {
   display: inline-flex; align-items: center; min-height: 25px;
   padding: 2px 9px; border: 1px solid currentColor;
-  font-family: var(--mono); font-size: 12px; letter-spacing: .06em;
+  font-family: var(--mono); font-size: 13.5px; letter-spacing: .06em;
 }
 .alert-badge.warn { color: var(--up); }
 .alert-badge.info { color: var(--gold); }
-.alert-badge.muted, .alert-tags .muted { color: var(--ink-faint); font-size: 13px; }
+.alert-badge.muted, .alert-tags .muted { color: var(--ink-faint); font-size: 13.5px; }
 .alert-edit {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 7px 11px; border: 1px solid var(--line); background: transparent;
-  font-family: var(--mono); font-size: 12.5px; color: var(--ink-dim); cursor: pointer;
+  font-family: var(--mono); font-size: 13.5px; color: var(--ink-dim); cursor: pointer;
 }
 .alert-edit:hover { color: var(--gold-bright); }
 .alert-edit svg { width: 14px; height: 14px; }
@@ -4435,17 +4521,17 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 .review-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .review-stat { padding: 16px 20px; border-right: 1px solid var(--line-soft); }
 .review-stat:last-child { border-right: 0; }
-.review-stat span { display: block; font-family: var(--mono); font-size: 12.5px; letter-spacing: .12em; color: var(--ink-faint); }
+.review-stat span { display: block; font-family: var(--mono); font-size: 13.5px; letter-spacing: .12em; color: var(--ink-faint); }
 .review-stat b { display: block; margin-top: 6px; font-size: 24px; font-weight: 500; }
 .review-table-wrap { overflow-x: auto; }
 .review-table { width: 100%; border-collapse: collapse; }
 .review-table th {
-  padding: 10px 18px; font-family: var(--mono); font-size: 12.5px;
+  padding: 10px 18px; font-family: var(--mono); font-size: 13.5px;
   letter-spacing: .14em; color: var(--ink-faint); text-align: left; border-bottom: 1px solid var(--line);
 }
 .review-table td { padding: 12px 18px; border-bottom: 1px solid var(--line-soft); font-size: 15px; color: var(--ink-dim); }
 .review-table td b { color: var(--ink); font-weight: 500; }
-.review-table td small { display: block; margin-top: 2px; font-family: var(--mono); font-size: 12px; color: var(--ink-faint); }
+.review-table td small { display: block; margin-top: 2px; font-family: var(--mono); font-size: 13.5px; color: var(--ink-faint); }
 .review-tomorrow { list-style: none; padding: 18px 24px 22px; display: flex; flex-direction: column; gap: 10px; }
 .review-tomorrow li { padding-left: 16px; position: relative; line-height: 1.75; color: var(--ink-dim); }
 .review-tomorrow li::before { content: "→"; position: absolute; left: 0; color: var(--gold); }
@@ -4486,6 +4572,106 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   .review-table th:nth-child(4), .review-table td:nth-child(4) { display: none; }
 }
 
+/* ============================================================
+   手机端深度适配 · 窄屏一遍过（写在最后，同特异度下覆盖上面所有档位）
+   ------------------------------------------------------------
+   1) 触控热区：可点元素一律 ≥40px，主操作 44px —— 拇指一次点中，
+      不再需要「瞄准」星号按钮和表头排序；
+   2) 状态条：≤820 也保留一条 30px 的时间轴（阶段 / 距下一节点倒计时 /
+      服务灯）。DOM 里 tape 在 nav 之前，用 flex order 翻成「顶栏在上、
+      状态条在下」，两层各自 sticky（0 / --nav-h），锚点避让同步。
+      手机上不显示时钟与日期：系统状态栏已经有，重复占宽；
+   3) 软卡密度：墨雾在 ≤560 收紧间距与圆角，一屏多看半行；
+   4) ≤400px 再让一次位：服务灯只留圆点。
+   ============================================================ */
+@media (max-width: 820px) {
+  /* 顶栏高度令牌：状态条的 sticky 偏移与锚点避让都从它算，改一处即可 */
+  html { --nav-h: 52px; }
+
+  /* ---- 1. 触控热区 ---- */
+  .nav-icon { width: 44px; height: 44px; }
+  .tp-btn { min-height: 44px; }
+  .wab-sm { width: 40px; height: 40px; }
+  .wab-md { width: 40px; height: 40px; }
+  .wab-labeled { height: 40px; }
+  .mw-tool { width: 40px; height: 40px; }
+  .mw-tool svg { width: 17px; height: 17px; }
+  .mw-refresh { min-height: 40px; padding: 8px 10px; }
+  .mw-link { padding: 8px 0; }
+  .mw-confirm-yes, .mw-confirm-no { min-height: 40px; padding: 8px 12px; }
+  .alert-edit { min-height: 44px; padding: 10px 14px; }
+  .alert-threshold input { min-height: 40px; }
+  .news-tab { min-height: 40px; }
+  /* 表头排序：整行拉到 44，按钮自身给足 40 的点击高度。
+     这里绝不能写 display —— ≤700 是靠 display:none 砍掉「换手 / 成交额」两列的，
+     一旦覆盖 display，被砍掉的表头会重新冒出来，把表头挤成两行。 */
+  .mw-rows-head { min-height: 44px; }
+  .mw-rows-head > * { min-height: 40px; }
+  .mw-rows-head > button { min-height: 40px; }
+
+  /* ---- 2. 顶栏 + 状态条两层 ---- */
+  .nav { order: -1; top: 0; height: var(--nav-h); }
+  .nav-inner { height: var(--nav-h); }
+  .brand-mark { width: 30px; height: 30px; font-size: 15px; }
+  .tape {
+    display: flex; top: var(--nav-h); height: 30px; gap: 10px; padding: 0 14px;
+    background: var(--panel); border-bottom: 1px solid var(--line-soft);
+  }
+  .tape-view, .tape-clock, .tape-date { display: none; }
+  /* ≤820 的旧规则把倒计时与服务灯整条藏了；手机上这两样正是状态条的价值，放回来 */
+  .tape-count { display: inline; }
+  .tape-health { display: inline-flex; }
+  .tape-meta { flex: 1 1 auto; gap: 10px; min-width: 0; }
+  .tape-phase { font-size: 13.5px; padding: 1px 8px; }
+  .tape-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #my-watch, .mw-panel, [id^="sec-"] { scroll-margin-top: calc(var(--nav-h) + 40px); }
+}
+
+@media (max-width: 700px) {
+  /* ---- 自选行 → 两行股票卡 ----
+     原来四列等宽平铺（名称/现价/涨跌幅/操作各占一列），手机上每行只有一层信息、
+     扫不出主次。改成：第一行 名称+代码 | 涨跌幅（放大、带涨跌色），
+     第二行 现价 | 涨跌额，操作按钮右侧通栏。一眼先看涨跌，再看价格。 */
+  .mw-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "name  pct   tools"
+      "price pct   tools";
+    gap: 2px 12px;
+    padding: 12px 16px;
+    min-height: 0;
+    align-items: center;
+  }
+  .mw-row .mw-c-name { grid-area: name; }
+  .mw-row .mw-c-price { grid-area: price; font-size: 16px; color: var(--ink-dim); }
+  .mw-row .mw-c-pct {
+    grid-area: pct;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 1px;
+  }
+  .mw-row .mw-c-pct b { font-size: 18px; line-height: 1.2; }
+  .mw-row .mw-c-tools { grid-area: tools; }
+
+  /* 折叠组头在窄屏压成两行：第一行 口径名+数量+箭头，第二行票名预览。
+     条件摘要（g-hint）与页顶的口径说明重复，窄屏让位。 */
+  .watch-group-head { padding: 14px 16px; gap: 8px; }
+  .watch-group-head .g-hint { display: none; }
+  .watch-group-head .g-preview { flex-basis: 100%; order: 5; }
+  .watch-group-head .g-cnt { font-size: 20px; }
+}
+
+@media (max-width: 560px) {
+  html { --nav-h: 48px; }
+  /* 墨雾软卡在窄屏收紧一档：14px 间距在 390px 宽上太奢侈 */
+  html[data-theme="mist"] { --grid-gap: 10px; --r: 10px; --r-lg: 12px; }
+  /* 简报抬头的 .22em 字距在 390px 上会把 PRE-MARKET DESK 挤成两行 */
+  .brief-brand { letter-spacing: .1em; }
+}
+
+@media (max-width: 400px) {
+  .tape-health-txt { display: none; }
+  .tape-health i { width: 8px; height: 8px; }
+}
+
 @media print {
   body { background: #fff !important; color: #111 !important; }
   .nav, .tape, .bnav, .site-foot, .no-print, .next-strip { display: none !important; }
@@ -4497,3 +4683,5 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   .brief-stance.up { color: #b42318; }
   .brief-stance.down { color: #15803d; }
 }
+
+

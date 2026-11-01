@@ -85,8 +85,15 @@ export function proxy(request: NextRequest) {
   // （抓 manifest / 图标 / 截取启动画面）不带登录 cookie —— 拦住它们
   // 等于永远装不上 PWA。线上曾因这条缺失把 manifest 307 到 /login。
   // .well-known/assetlinks.json 是安卓 APK（TWA）的网址验证文件，同样公开。
+  //
+  // sw.js 必须放行：浏览器注册 Service Worker 时不带 cookie，被拦成 307 的话
+  // register() 直接 reject，而 SwRegister.tsx 里是 .catch(() => {}) ——
+  // 线上表现为「PWA 永远装不上、控制台一片安静」，极难排查。
+  // workbox-*.js 是将来换 workbox 时的运行时，一并放行免得再踩一次。
   if (
     pathname === "/manifest.webmanifest" ||
+    pathname === "/sw.js" ||
+    pathname.startsWith("/workbox-") ||
     pathname.startsWith("/icons/") ||
     pathname.startsWith("/.well-known/")
   ) {

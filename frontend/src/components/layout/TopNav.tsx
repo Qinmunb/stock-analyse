@@ -127,7 +127,7 @@ export default function TopNav() {
           {me && (
             <span className="nav-user" title={`${me.username}${me.role === "admin" ? " · 管理员" : ""}`}>
               <b aria-hidden>{me.username.slice(0, 1).toUpperCase()}</b>
-              {me.username}
+              <span className="nav-user-name">{me.username}</span>
               {me.role === "admin" && <i>ADMIN</i>}
             </span>
           )}

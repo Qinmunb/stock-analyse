@@ -60,3 +60,30 @@ async def watchlist_status():
             "stale": False,
             "error": f"缓存状态读取失败: {exc}",
         }
+
+
+@router.get("/ai-picks")
+async def ai_picks():
+    """AI 精选批次（最新在前）+ 累计正确率。没有批次时 batches 为空数组。"""
+    from services import ai_pick_service
+
+    try:
+        return await asyncio.to_thread(ai_pick_service.get_payload)
+    except Exception as exc:  # noqa: BLE001
+        return {"batches": [], "latest": None, "pending": [], "summary": None, "error": str(exc)}
+
+
+@router.post("/ai-picks/run")
+async def ai_picks_run():
+    """
+    从当前扫描产物的条件池里让 AI 选 5 只（约一次模型调用，可能几十秒）。
+    池子不足 5 只 / 没配 Key / 模型失败都返回 ok=false + error，前端原样提示，
+    不做本地打分兜底。
+    """
+    from services import ai_pick_service, watchlist_service
+
+    def run():
+        scan = watchlist_service.build_watchlist(force=False)
+        return ai_pick_service.run_selection(scan)
+
+    return await asyncio.to_thread(run)
