@@ -24,7 +24,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from config import AI_PICKS_CACHE, DOUBAO_API_KEY
+from config import AI_PICKS_CACHE
+import llm_client
 
 _LOCK = threading.Lock()
 _MAX_BATCHES = 30
@@ -52,9 +53,32 @@ def _load() -> dict[str, Any]:
 
 
 def _save(store: dict[str, Any]) -> None:
-    tmp = Path(AI_PICKS_CACHE).with_suffix(".tmp")
-    tmp.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(AI_PICKS_CACHE)
+    """落盘批次记录。
+
+    写盘失败不能让整次选股白费：本函数在接口主路径上被调用，一旦抛异常，
+    FastAPI 会把它变成 500，用户看到的是「接口报错」，其实模型已经选完、
+    结果就在内存里。所以这里只吞掉写盘错误，由调用方照常返回批次。
+
+    同时给一条退路：缓存目录在部署环境里可能不可写（HOME 指向 root 拥有的
+    目录），此时退到系统临时目录，保证「能返回结果」优先于「能持久化」。
+    """
+    import tempfile
+
+    path = Path(AI_PICKS_CACHE)
+    payload = json.dumps(store, ensure_ascii=False, indent=2)
+    last_err: Exception | None = None
+
+    for target in (path, Path(tempfile.gettempdir()) / path.name):
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_suffix(".tmp")
+            tmp.write_text(payload, encoding="utf-8")
+            tmp.replace(target)
+            return
+        except Exception as exc:  # noqa: BLE001 - 落盘失败不影响选股结果
+            last_err = exc
+
+    print(f"[ai_pick] 批次落盘失败（已忽略，结果仍返回）: {last_err}")
 
 
 # ============================================================
@@ -237,16 +261,23 @@ def run_selection(scan: dict[str, Any]) -> dict[str, Any]:
             "error": f"条件池只有 {len(pool)} 只候选（不足 {_PICK_COUNT} 只），本次不选",
             "pool_size": len(pool),
         }
-    if not DOUBAO_API_KEY.strip():
-        return {"ok": False, "error": "DOUBAO_API_KEY 未配置，AI 精选不可用", "pool_size": len(pool)}
+    if not llm_client.is_configured():
+        return {
+            "ok": False,
+            "error": f"LLM_API_KEY 未配置（供应商 {llm_client.provider_name()}），AI 精选不可用",
+            "pool_size": len(pool),
+        }
 
     import doubao_analyzer
 
-    provider = "doubao"
+    # 供应商跟着配置走：豆包 / workbuddy / deepseek 都从这里取，
+    # 界面上的「豆包模型选出」标签依赖这个值区分模型与本地规则。
+    provider = llm_client.provider_name()
     provider_error = ""
     picks: list[dict[str, Any]] = []
     try:
-        raw = doubao_analyzer.call_doubao_api(_build_prompt(pool, trade_date))
+        # 走统一客户端（能识别 SSE 流式响应），不再直连豆包
+        raw = llm_client.chat(_build_prompt(pool, trade_date), max_tokens=4000)
         parsed = doubao_analyzer._extract_json(raw)
         by_code = {it["code"]: it for it in pool}
         seen: set[str] = set()
@@ -272,7 +303,9 @@ def run_selection(scan: dict[str, Any]) -> dict[str, Any]:
             if len(picks) >= _PICK_COUNT:
                 break
     except Exception as exc:  # 网络 / 超时 / 403 都走降级
-        provider_error = str(exc)
+        # doubao_analyzer 已把方舟的 4xx 翻成「原因 + 该去哪儿处理」，
+        # 这里直接用它给的文案，不再包一层英文堆栈。
+        provider_error = str(exc).strip()[:300] or exc.__class__.__name__
 
     if not picks:
         # 模型不可用或没给有效代码：降级到透明规则评分，并在批次里留下原因

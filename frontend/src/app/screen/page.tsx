@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Activity, AlertTriangle, ChevronDown, RefreshCw } from "lucide-react";
 import { useWatchlist } from "@/hooks/useWatchlist";
+import { useLiveQuotes, withLivePrice } from "@/hooks/useLiveQuotes";
 import { fmtAmount, fmtPct, tone } from "@/lib/market";
 import WatchAddButton from "@/components/watch/WatchAddButton";
 import AiPicksPanel from "@/components/screen/AiPicksPanel";
@@ -15,6 +16,10 @@ import type { WatchBoard, WatchPick, WatchlistResult } from "@/types";
  * 的问题一样——两种使用时机（盘中看票 / 收盘后筛票）挤在一页。
  * 现在拆成独立页面：筛选的三条件漏斗、入选表、板块参考全在这里，
  * 自选页只留「我的票」。默认主题晨樱粉（盘后=傍晚）。
+ *
+ * 行情口径（2026-11-06）：扫描产物按交易日缓存，入选表里的现价/当日%
+ * 停留在扫描那一刻；挂载后用 /api/stock/quotes 对全部入选代码补一次
+ * 实时报价，交易时段内自动轮询，消除「筛选页比行情页旧一截」的延迟。
  */
 
 /* ---------- 条件漏斗（两套方案共用一个组件） ---------- */
@@ -300,6 +305,22 @@ export default function ScreenPage() {
   const picksMa5 = data?.picks_ma5;
   const picksWeek = data?.picks_week;
   const boards = data?.board_ref;
+  const brokenPicks = data?.picks_live_broken?.items;
+
+  // 全部入选代码去重后批量补实时报价（含盘中已破位组）
+  const pickCodes = useMemo(() => {
+    const codes = new Set<string>();
+    const collect = (items?: { code: string }[]) => items?.forEach((s) => s.code && codes.add(s.code));
+    collect(picks?.items);
+    collect(picksMa5?.items);
+    collect(picksWeek?.items);
+    collect(brokenPicks);
+    return [...codes];
+  }, [picks, picksMa5, picksWeek, brokenPicks]);
+  const live = useLiveQuotes(pickCodes);
+  const liveStamp = live.syncedAt
+    ? new Date(live.syncedAt).toLocaleTimeString("zh-CN", { hour12: false })
+    : "";
 
   // 折叠状态：口径组默认全收起，先给一屏总览；AI 精选默认展开（这页的主动作）
   const [open, setOpen] = useState<Record<string, boolean>>({ ai: true });
@@ -406,6 +427,11 @@ export default function ScreenPage() {
                   >
                     {anyOpen ? "收起全部" : "展开全部"}
                   </button>
+                  {liveStamp && (
+                    <span className="page-head-time" title="入选名单的现价/涨跌幅已叠加实时行情">
+                      行情 {liveStamp} 同步
+                    </span>
+                  )}
                   <span className="page-head-time">生成于 {data.generated_at || "—"}</span>
                 </div>
               </div>
@@ -436,7 +462,8 @@ export default function ScreenPage() {
                 open={!!open.ai}
                 onToggle={() => toggle("ai")}
               >
-                <AiPicksPanel onCount={setAiCount} />
+                {/* key 跟着扫描产物走：重扫后重挂载重读，验证对账与清理通知都能及时出现 */}
+                <AiPicksPanel key={data?.generated_at || "init"} onCount={setAiCount} />
               </Group>
 
               <Group
@@ -449,7 +476,7 @@ export default function ScreenPage() {
                 preview={(picks?.items || []).map((s) => s.name)}
               >
                 <PickTable
-                  items={picks?.items || []}
+                  items={withLivePrice(picks?.items || [], live.quotes)}
                   emptyHint={
                     (data.picks_live_broken?.count ?? 0) > 0
                       ? `截至昨收有 ${data.picks_live_broken?.count} 只同时满足三条件，但所属板块今天全部跌破 10 日线 —— 见下方「板块盘中已破位」，条件 ③ 已不成立。`
@@ -474,7 +501,7 @@ export default function ScreenPage() {
                   { key: "m3", label: "③ 三日不破 5 日线", value: data.funnel?.ma5_hold ?? 0, note: "收盘都 ≥ 当日 5 日均线" },
                   { key: "m4", label: "④ 现价 ≤ 20 元", value: data.funnel?.price_cap ?? 0, note: "低价股口径" },
                 ]} />
-                <PickTable items={picksMa5?.items || []} />
+                <PickTable items={withLivePrice(picksMa5?.items || [], live.quotes)} />
               </Group>
 
               {/* 方案三（2026-10-28 新增）：六条件 · 周涨幅温和口径 */}
@@ -497,7 +524,7 @@ export default function ScreenPage() {
                   { key: "w4", label: "⑤ 现价 < 15 元", value: data.funnel?.week_price ?? 0, note: "严格小于" },
                   { key: "w5", label: "⑥ 成交额 > 5 亿", value: data.funnel?.week_amount ?? 0, note: "近日 = 快照最新交易日" },
                 ]} />
-                <PickTable items={picksWeek?.items || []} week />
+                <PickTable items={withLivePrice(picksWeek?.items || [], live.quotes)} week />
               </Group>
 
               {/* 板块当日已破位的那批：不删，单独挂出来提醒。
@@ -513,7 +540,7 @@ export default function ScreenPage() {
                   onToggle={() => toggle("broken")}
                   preview={(data.picks_live_broken?.items || []).map((s) => s.name)}
                 >
-                  <PickTable items={data.picks_live_broken?.items || []} live />
+                  <PickTable items={withLivePrice(brokenPicks || [], live.quotes)} live />
                 </Group>
               )}
 

@@ -98,6 +98,8 @@ export interface UseMyWatch {
   find: (code: string) => MyWatchItem | undefined;
   add: (code: string, name?: string) => Promise<{ ok: boolean; error?: string }>;
   remove: (code: string) => Promise<{ ok: boolean; error?: string }>;
+  /** 批量移出（自选页「管理」模式） */
+  removeMany: (codes: string[]) => Promise<{ ok: boolean; error?: string }>;
   reorder: (codes: string[]) => Promise<{ ok: boolean; error?: string }>;
   reload: () => Promise<void>;
 }
@@ -131,6 +133,12 @@ export function useMyWatch(autoLoad = true): UseMyWatch {
     );
   }, []);
 
+  const removeMany = useCallback(async (codes: string[]) => {
+    return mutate(() =>
+      fetch(`/api/watchlist/my?codes=${encodeURIComponent(codes.join(","))}`, { method: "DELETE" })
+    );
+  }, []);
+
   const reorder = useCallback(async (codes: string[]) => {
     return mutate(() =>
       fetch("/api/watchlist/my", {
@@ -155,6 +163,7 @@ export function useMyWatch(autoLoad = true): UseMyWatch {
     find,
     add,
     remove,
+    removeMany,
     reorder,
     reload: loadQuotes,
   };

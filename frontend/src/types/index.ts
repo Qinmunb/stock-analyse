@@ -79,7 +79,11 @@ export interface NewsAnalysis {
   risk_warnings: string[];
   key_focus_today: string[];
   is_fallback?: boolean;
-  analysis_mode?: "doubao" | "local-evidence";
+  // "model" = 真的调了外部模型（供应商见 llm_provider）；
+  // "local-evidence" = 模型不可用，降级为本地证据分析。
+  // 旧值 "doubao" 保留在联合类型里，兼容仍在缓存里的历史响应。
+  analysis_mode?: "model" | "doubao" | "local-evidence";
+  llm_provider?: string;
   provider_error?: string;
   market_as_of?: string;
   market_sources?: SourceStatus[];

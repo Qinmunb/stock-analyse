@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Check, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Check, Sparkles, X } from "lucide-react";
 import { fmtPct, tone } from "@/lib/market";
+import { useLiveQuotes, withLivePrice } from "@/hooks/useLiveQuotes";
 
 /**
  * AI 精选 · 次日验证。
@@ -33,6 +34,10 @@ interface AiValidation {
 interface AiBatch {
   trade_date: string;
   generated_at: string;
+  // "doubao" = 真的调了模型；"local-rule" = 模型不可用、降级成规则打分。
+  // 这两个值必须在界面上区分开，否则「AI 精选」悄悄变成「规则精选」也没人知道。
+  provider: string;
+  provider_error?: string;
   pool_size: number;
   picks: AiPick[];
   next_trade_date: string | null;
@@ -43,10 +48,27 @@ interface AiPayload {
   batches: AiBatch[];
   latest: AiBatch | null;
   summary: { batches_evaluated: number; picks_evaluated: number; picks_correct: number; accuracy: number | null } | null;
+  /** 本次请求顺带从自选里清掉的验证失败票（app_kv 游标保证每条验证只清一次） */
+  auto_removed?: { code: string; name: string; next_change_pct: number }[];
   error?: string;
 }
 
 const EMPTY: AiPayload = { batches: [], latest: null, summary: null };
+
+/**
+ * provider 字段是后端配置的供应商标识（doubao / workbuddy / deepseek …）。
+ * 只有 "local-rule" 代表降级，其它都算模型真实参与，所以要给个好读的名字。
+ */
+function providerLabel(p: string): string {
+  const map: Record<string, string> = {
+    doubao: "豆包模型",
+    workbuddy: "WorkBuddy 模型",
+    deepseek: "DeepSeek 模型",
+    glm: "GLM 模型",
+    kimi: "Kimi 模型",
+  };
+  return map[p] || `${p} 模型`;
+}
 
 /**
  * 解析接口响应。返回 HTML（而不是 JSON）时给出能直接行动的诊断：
@@ -158,6 +180,15 @@ export default function AiPicksPanel({ onCount }: { onCount?: (n: number) => voi
   const latest = payload.latest;
   const summary = payload.summary;
 
+  // 精选名单的现价/当日% 同样叠加实时行情：批次里的值停留在选股那一刻，
+  // 盘中看会误判「还能不能按这个价买」。验证结果是对账定论，不做覆盖。
+  const aiCodes = useMemo(() => (latest?.picks || []).map((p) => p.code).filter(Boolean), [latest]);
+  const live = useLiveQuotes(aiCodes);
+  const shownPicks = useMemo(
+    () => withLivePrice(latest?.picks || [], live.quotes),
+    [latest, live.quotes]
+  );
+
   return (
     <div className="ai-picks">
       <div className="ai-picks-bar">
@@ -175,8 +206,33 @@ export default function AiPicksPanel({ onCount }: { onCount?: (n: number) => voi
             选股日 {latest.trade_date} · 条件池 {latest.pool_size} 只 · {latest.generated_at}
           </span>
         )}
+        {latest && (
+          <span className={`ai-provider ${latest.provider === "local-rule" ? "is-fallback" : "is-model"}`}>
+            {latest.provider === "local-rule" ? "本地规则选出（模型未生效）" : `${providerLabel(latest.provider)}选出`}
+          </span>
+        )}
       </div>
 
+      {/* 模型不可用时把原因摆出来：用户要知道「这次不是 AI 选的」以及为什么。 */}
+      {latest && latest.provider === "local-rule" && latest.provider_error && (
+        <div className="alert-note" style={{ margin: "12px 0 0" }}>
+          <AlertTriangle />
+          <span>{latest.provider_error}</span>
+        </div>
+      )}
+
+      {/* 验证失败的票已被自动移出自选：删了什么要让用户知道，不能悄悄消失 */}
+      {!runError && !notice && payload.auto_removed && payload.auto_removed.length > 0 && (
+        <div className="alert-note" style={{ margin: "12px 0 0" }}>
+          <X />
+          <span>
+            已自动移出自选 {payload.auto_removed.length} 只验证失败的票：
+            {payload.auto_removed
+              .map((r) => `${r.name}（${r.next_change_pct > 0 ? "+" : ""}${r.next_change_pct}%）`)
+              .join("、")}
+          </span>
+        </div>
+      )}
       {runError && (
         <div className="alert-note" style={{ margin: "12px 0 0" }}>
           <X />
@@ -207,7 +263,7 @@ export default function AiPicksPanel({ onCount }: { onCount?: (n: number) => voi
       {latest && (
         <>
           <ul className="ai-pick-list">
-            {latest.picks.map((p, i) => (
+            {shownPicks.map((p, i) => (
               <li className="ai-pick" key={p.code}>
                 <span className="ai-pick-idx">{i + 1}</span>
                 <span className="ai-pick-main">

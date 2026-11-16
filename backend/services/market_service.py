@@ -74,6 +74,12 @@ EASTMONEY_POOL_UT = "7eea3edcaed734bea9cbfc24409ed989"
 
 SINA_INDUSTRY_URL = "https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php"
 SINA_CONCEPT_URL = "https://vip.stock.finance.sina.com.cn/q/view/newFLJK.php?param=class"
+# 新浪行情中心节点接口：按板块代码取成分股（行业 new_* / 概念 gn_* 通用），
+# 也是 watchlist_service 全市场快照用的同一接口，这里复用保证降级口径一致。
+SINA_NODE_URL = (
+    "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+    "Market_Center.getHQNodeData"
+)
 SINA_HEADERS = {
     "Referer": "https://finance.sina.com.cn/",
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
@@ -798,18 +804,79 @@ def fetch_movers(limit: int = 10) -> dict[str, list[dict[str, Any]]]:
 
 
 def fetch_board_stocks(board_code: str, limit: int = 20) -> list[dict[str, Any]]:
-    """板块成分股（按涨跌幅降序）。board_code 形如 BK1592。"""
-    code = str(board_code or "").strip().upper()
-    if not re.fullmatch(r"BK\d{4}", code):
-        raise ValueError(f"板块代码格式不正确: {board_code}")
+    """板块成分股（按涨跌幅降序）。
 
-    def producer() -> list[dict[str, Any]]:
-        rows, _ = _clist_rows(
-            fs=f"b:{code}", fields=MOVER_FIELDS, fid="f3", po=1, pz=min(limit, CLIST_PAGE_SIZE)
+    board_code 有两种来源：
+      - 东方财富 BK1592（主源）：走东财 clist 的 b:{code}；
+      - 新浪降级源 new_glql（行业）/ gn_hwqc（概念）：东财板块接口不通时，
+        排行榜整个来自新浪，代码自然是新浪格式 —— 之前只认 BK 导致降级期间
+        点开任何板块都报「板块代码格式不正确」，这里把新浪代码也接住。
+    """
+    code = str(board_code or "").strip()
+    upper = code.upper()
+    if re.fullmatch(r"BK\d{4}", upper):
+        em_code = upper
+
+        def producer() -> list[dict[str, Any]]:
+            rows, _ = _clist_rows(
+                fs=f"b:{em_code}", fields=MOVER_FIELDS, fid="f3", po=1, pz=min(limit, CLIST_PAGE_SIZE)
+            )
+            return [_normalize_stock(row) for row in rows if row.get("f12")]
+
+        return _cached(f"board_stocks:{em_code}:{limit}", TTL_MOVERS, producer)
+
+    # 新浪代码统一小写前缀（new_ 行业 / gn_ 概念），不要 upper() 破坏它
+    if re.fullmatch(r"[a-z]{2,4}_[A-Za-z0-9]+", code):
+        sina_code = code
+
+        def producer() -> list[dict[str, Any]]:
+            return _sina_board_stocks(sina_code, limit)
+
+        return _cached(f"board_stocks:sina:{sina_code}:{limit}", TTL_MOVERS, producer)
+
+    raise ValueError(f"板块代码格式不正确: {board_code}")
+
+
+def _sina_board_stocks(code: str, limit: int) -> list[dict[str, Any]]:
+    """新浪板块成分股，字段与 _normalize_stock 的输出口径对齐。
+
+    新浪返回数值大多是字符串（mktcap 单位为万元），这里统一转成
+    东财同名字段的单位（元），前端无需区分来源。
+    """
+    resp = requests.get(
+        SINA_NODE_URL,
+        params={"page": 1, "num": max(1, min(int(limit), 100)), "sort": "changepercent", "asc": 0, "node": code},
+        headers=SINA_HEADERS,
+        timeout=TIMEOUT,
+    )
+    resp.raise_for_status()
+    try:
+        rows = json.loads(resp.text)
+    except ValueError as exc:
+        raise ValueError(f"新浪板块成分股返回无法解析: {code}") from exc
+    if rows is None:
+        return []
+    if not isinstance(rows, list):
+        raise ValueError(f"新浪板块成分股返回异常: {code}")
+
+    stocks: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("code"):
+            continue
+        cap = _opt_float(row.get("mktcap"))
+        stocks.append(
+            {
+                "code": str(row.get("code") or ""),
+                "name": str(row.get("name") or ""),
+                "price": _opt_float(row.get("trade")),
+                "change_pct": _opt_float(row.get("changepercent")),
+                "turnover_rate": _opt_float(row.get("turnoverratio")),
+                "market_cap": cap * 10000 if cap is not None else None,
+                "main_inflow": None,
+                "source": "sina",
+            }
         )
-        return [_normalize_stock(row) for row in rows if row.get("f12")]
-
-    return _cached(f"board_stocks:{code}:{limit}", TTL_MOVERS, producer)
+    return stocks
 
 
 # ============================================================

@@ -81,6 +81,17 @@ export function db(): DatabaseSync {
       updated_at  INTEGER NOT NULL,
       PRIMARY KEY (user_id, code)
     );
+
+    -- 进度标记（KV）。目前只用于「AI 精选验证失败自动移出自选」：
+    -- 记录每个账号处理到哪条验证（evaluated_at），保证同一条验证只删一次，
+    -- 用户事后手动加回的票不会被反复删掉。
+    CREATE TABLE IF NOT EXISTS app_kv (
+      user_id    TEXT NOT NULL,
+      key        TEXT NOT NULL,
+      value      TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, key)
+    );
   `);
   _db = d;
   return _db;

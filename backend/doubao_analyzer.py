@@ -25,6 +25,7 @@ from collections import Counter
 
 import requests
 
+import llm_client
 from config import (
     DOUBAO_API_URL,
     DOUBAO_API_KEY,
@@ -172,43 +173,60 @@ def build_prompt(raw_news: dict, market_context: dict | None) -> str:
 # 豆包 API
 # ============================================================
 
+def _describe_api_error(resp) -> str:
+    """把火山方舟的错误响应翻成一句人话。
+
+    方舟的 4xx 响应体形如：
+        {"error": {"code": "AccountOverdueError",
+                   "message": "The request failed because your account has an overdue balance.",
+                   "type": "Forbidden"}}
+    只把这串东西原样抛出去，用户看到的是英文长句，不知道要做什么。
+    这里按 code 给出「原因 + 该去哪儿处理」。
+    """
+    code = ""
+    message = ""
+    try:
+        body = resp.json()
+        err = body.get("error") if isinstance(body, dict) else None
+        if isinstance(err, dict):
+            code = str(err.get("code") or "")
+            message = str(err.get("message") or "")
+        elif isinstance(body, dict):
+            code = str(body.get("code") or "")
+            message = str(body.get("message") or "")
+    except Exception:
+        message = (resp.text or "").strip()[:200]
+
+    hint = {
+        "AccountOverdueError": "火山引擎账户余额不足（欠费），请到「费用中心 → 充值」后重试",
+        "InvalidApiKey": "API Key 无效或已被删除，请到方舟控制台重新生成并更新 backend/.env 的 DOUBAO_API_KEY",
+        "AuthenticationError": "鉴权失败，请核对 DOUBAO_API_KEY 是否属于当前账号",
+        "ModelNotOpen": "该模型未开通，请到方舟控制台「开通管理」开通对应模型",
+        "ModelNotFound": "模型名不存在，请核对 DOUBAO_MODEL（当前用的是 doubao-seed-2-0-pro-260215）",
+        "SetLimitExceeded": "触发限流，请降低调用频率或提升配额",
+        "RateLimitExceeded": "触发限流，请稍后重试",
+        "InvalidParameter": "请求参数不合法，请核对 DOUBAO_ENDPOINT 与 DOUBAO_MODEL 是否匹配",
+    }.get(code)
+
+    if hint:
+        return f"HTTP {resp.status_code} {code}：{hint}"
+    detail = code or message or f"HTTP {resp.status_code}"
+    if message and message != code:
+        detail = f"{detail} / {message}"
+    return detail[:300]
+
+
 def call_doubao_api(prompt_text: str) -> str:
-    """调用豆包 Responses API（纯文本模式），返回模型原始响应文本。"""
-    payload: dict = {
-        "model": DOUBAO_MODEL,
-        "input": [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "input_text", "text": prompt_text},
-                ],
-            }
-        ],
-    }
-    # enabled（默认）让模型先推理再输出，结论更稳；disabled 明显更快。
-    if DOUBAO_THINKING in ("disabled", "off", "false", "0"):
-        payload["thinking"] = {"type": "disabled"}
+    """调一次模型，返回原始响应文本。
 
-    resp = requests.post(
-        DOUBAO_API_URL,
-        headers={
-            "Authorization": f"Bearer {DOUBAO_API_KEY}",
-            "Content-Type": "application/json",
-        },
-        json=payload,
-        timeout=DOUBAO_TIMEOUT,
-    )
-    resp.raise_for_status()
-    data = resp.json()
+    2026-11-02 改造：不再直连火山方舟，统一走 llm_client。
+    原因：豆包账号欠费 403，且模型已 Retiring；而 NEWS / 简报 和 AI 精选
+    原本是两条独立代码路径，只改 AI 精选会让「新闻分析」继续 403 降级。
+    现在两者共用 LLM_* 配置，换供应商只改 .env 一处。
 
-    if "output" in data:
-        for item in data["output"]:
-            if item.get("type") == "message":
-                for c in item.get("content", []):
-                    if c.get("type") == "output_text":
-                        return c["text"]
-
-    return str(data)
+    保留本函数名是为了不破坏既有调用方与测试。
+    """
+    return llm_client.chat(prompt_text, max_tokens=6000)
 
 
 def _extract_json(text: str) -> dict:
@@ -998,7 +1016,11 @@ def _merge_ai_result(analysis: dict, market_context: dict | None) -> dict:
     merged = dict(template)
     merged.update(_normalize_ai_fields(analysis))
     merged["is_fallback"] = False
-    merged["analysis_mode"] = "doubao"
+    # 以前这里写死 "doubao"，前端据此显示「豆包综合分析」。
+    # 换成 workbuddy 之后那句话就撒谎了，所以改成中性的 "model"，
+    # 真实供应商放 llm_provider，由前端翻译成人话。
+    merged["analysis_mode"] = "model"
+    merged["llm_provider"] = llm_client.provider_name()
     merged["market_as_of"] = (market_context or {}).get("as_of", "")
     merged["market_sources"] = (market_context or {}).get("sources") or []
     return merged
@@ -1045,9 +1067,11 @@ def analyze_news(
     if raw_news.get("total_items", 0) == 0 and not (market_context or {}).get("indices"):
         return _empty_analysis("今日暂无新闻与行情数据", "", market_context)
 
-    if not DOUBAO_API_KEY.strip():
-        print("  [Analyzer] DOUBAO_API_KEY 未配置，使用本地证据分析")
-        return _local_analysis(raw_news, market_context, "外部模型未配置，已切换本地证据分析")
+    if not llm_client.is_configured():
+        print(f"  [Analyzer] 外部模型未配置（{llm_client.provider_name()}），使用本地证据分析")
+        return _local_analysis(
+            raw_news, market_context, f"外部模型未配置（{llm_client.provider_name()}），已切换本地证据分析"
+        )
 
     if time.monotonic() < _REMOTE_DISABLED_UNTIL:
         wait_s = int(_REMOTE_DISABLED_UNTIL - time.monotonic())
@@ -1063,7 +1087,7 @@ def analyze_news(
 
     analysis: dict | None = None
     try:
-        print("  Calling Doubao API...")
+        print(f"  Calling LLM API ({llm_client.provider_name()})...")
         response_text = call_doubao_api(prompt)
         analysis = _extract_json(response_text)
         if not isinstance(analysis, dict):
@@ -1076,16 +1100,25 @@ def analyze_news(
         if analysis is not None:
             return _merge_ai_result(analysis, market_context)
         return _local_analysis(raw_news, market_context, "控制台编码异常，已切换本地证据分析")
+    except RuntimeError as e:
+        # llm_client.chat() 把所有 HTTP 失败都翻成 RuntimeError，
+        # 文案已是人话（欠费 / Key 无效 / 限流…）。这里只负责降级，不能冒泡成 500。
+        # 鉴权类错误要冷却一段时间，避免每次点按钮都白等一次网络往返。
+        msg = str(e)
+        print(f"  [LLM] {msg}; switching to local evidence analysis")
+        if ("401" in msg) or ("403" in msg) or ("unauthorized" in msg.lower()) or ("API Key" in msg):
+            _REMOTE_DISABLED_UNTIL = time.monotonic() + 600
+        return _local_analysis(raw_news, market_context, f"外部模型请求失败（{msg}）")
     except requests.exceptions.Timeout:
-        print("  [Doubao] API timeout, switching to local evidence analysis")
+        print("  [LLM] API timeout, switching to local evidence analysis")
         return _local_analysis(raw_news, market_context, "外部模型超时")
     except requests.exceptions.RequestException as e:
-        print(f"  [Doubao] API error: {e}; switching to local evidence analysis")
+        print(f"  [LLM] API error: {e}; switching to local evidence analysis")
         if getattr(e.response, "status_code", None) in (401, 403):
             _REMOTE_DISABLED_UNTIL = time.monotonic() + 600
         return _local_analysis(raw_news, market_context, f"外部模型请求失败（{e}）")
     except ValueError as e:
-        print(f"  [Doubao] JSON parse failed: {e}; switching to local evidence analysis")
+        print(f"  [LLM] JSON parse failed: {e}; switching to local evidence analysis")
         return _local_analysis(raw_news, market_context, f"外部模型返回格式无效（{e}）")
 
 

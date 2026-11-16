@@ -1181,6 +1181,10 @@ small { font-size: 13.5px; }
 .ai-conf { display: inline-flex; gap: 3px; }
 .ai-conf i { width: 6px; height: 6px; border-radius: 50%; background: var(--scrollbar); }
 .ai-conf i.on { background: var(--gold); }
+/* 选股来源：模型选出 vs 降级规则选出。两色必须一眼能分清 */
+.ai-provider { font-size: 13px; padding: 1px 9px; border-radius: var(--r-sm); letter-spacing: .04em; }
+.ai-provider.is-model { background: rgba(var(--up-rgb), .13); color: var(--up); }
+.ai-provider.is-fallback { background: rgba(var(--down-rgb), .13); color: var(--down); }
 .ai-val { margin-top: 14px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
 .ai-val-head { font-family: var(--mono); font-size: 13.5px; letter-spacing: .06em; color: var(--ink-dim); }
 .ai-val-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
@@ -3143,6 +3147,89 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 }
 .mw-confirm-yes:hover { background: rgba(var(--up-rgb), .12); }
 .mw-confirm-no:hover { color: var(--ink); border-color: var(--line); }
+
+/* 「批量管理」模式（2026-11-06）：收起数字列，只留勾选 + 证券。
+   只覆盖列定义、不改 DOM 结构，三套断点下都不用单独适配。 */
+.mw-rows.manage .mw-rows-head,
+.mw-rows.manage .mw-row {
+  grid-template-columns: 34px minmax(0, 1fr) 44px;
+}
+.mw-rows.manage .mw-row.checked { background: rgba(var(--accent-rgb), .07); }
+
+.mw-check-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.mw-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  border: 1.5px solid var(--line);
+  background: transparent;
+  color: #fff;
+  transition: background .12s, border-color .12s;
+}
+.mw-check svg { width: 13px; height: 13px; stroke-width: 3; }
+.mw-check.on { background: var(--gold); border-color: var(--gold); }
+
+.mw-manage-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  min-height: 46px;
+  padding: 8px 24px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(var(--accent-rgb), .04);
+}
+.mw-manage-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mw-manage-all:hover { color: var(--gold-bright); }
+.mw-manage-count { color: var(--ink-faint); font-size: 13px; white-space: nowrap; }
+.mw-manage-acts {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mw-manage-del {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--up-rgb), .45);
+  background: transparent;
+  color: var(--up);
+  font-family: var(--mono);
+  font-size: 13.5px;
+  letter-spacing: .06em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mw-manage-del svg { width: 14px; height: 14px; }
+.mw-manage-del:hover:not(:disabled) { background: rgba(var(--up-rgb), .12); }
+.mw-manage-del:disabled { opacity: .35; cursor: default; }
 
 /* ============================================================
    全市场选股器 · picker

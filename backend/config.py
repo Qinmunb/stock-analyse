@@ -30,6 +30,44 @@ DOUBAO_MODEL = os.environ.get(
 DOUBAO_THINKING = os.environ.get("DOUBAO_THINKING", "enabled").strip().lower()
 
 # ============================================================
+# 通用 LLM 配置（优先于上面的豆包专用项）
+# ============================================================
+# 换供应商只需要改这一段，业务代码不用动（见 llm_client.py）。
+# 留空 LLM_PROVIDER 时自动回退到豆包，保证旧部署不受影响。
+#
+# 三种典型配置：
+#   豆包方舟：LLM_PROVIDER=doubao   LLM_API_STYLE=responses
+#             LLM_BASE_URL=https://ark.cn-beijing.volces.com/api/v3
+#             LLM_MODEL=doubao-seed-2-0-pro-260215
+#   workbuddy：LLM_PROVIDER=workbuddy LLM_API_STYLE=chat
+#             LLM_BASE_URL=http://<反代地址>:8120/v1     ← 注意服务器上要能访问到
+#             LLM_MODEL=deepseek-v4-pro
+#   DeepSeek 官方：LLM_PROVIDER=deepseek LLM_API_STYLE=chat
+#             LLM_BASE_URL=https://api.deepseek.com/v1
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "").strip().lower()
+LLM_API_STYLE = os.environ.get("LLM_API_STYLE", "chat").strip().lower()
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "").strip()
+LLM_MODEL = os.environ.get("LLM_MODEL", "").strip()
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "").strip()
+LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "240"))
+LLM_THINKING = os.environ.get("LLM_THINKING", "").strip().lower()
+
+# 没写通用配置时，用豆包的旧变量顶上 —— 老部署升级后行为不变
+if not LLM_PROVIDER:
+    LLM_PROVIDER = "doubao"
+if not LLM_BASE_URL:
+    LLM_BASE_URL = DOUBAO_API_URL.rsplit("/responses", 1)[0]
+if not LLM_MODEL:
+    LLM_MODEL = DOUBAO_MODEL
+if not LLM_API_KEY:
+    LLM_API_KEY = DOUBAO_API_KEY
+if not LLM_THINKING:
+    LLM_THINKING = DOUBAO_THINKING
+if LLM_PROVIDER == "doubao" and not os.environ.get("LLM_API_STYLE"):
+    # 方舟走的是 /responses，不是 OpenAI 兼容的 /chat/completions
+    LLM_API_STYLE = "responses"
+
+# ============================================================
 # 输出路径
 # ============================================================
 OUTPUT_DIR = Path(
@@ -40,9 +78,18 @@ OUTPUT_DIR = Path(
 )
 
 # ============================================================
+# 缓存目录
+# ============================================================
+# 所有落盘缓存的统一根目录。
+# 默认仍是 home（本地开发行为不变）；部署到服务器时用 STOCK_CACHE_DIR
+# 指到一个「服务账号确定可写」的目录，避免 HOME 指向不可写位置时
+# 一写缓存就 PermissionError，把整个接口拖成 500。
+CACHE_DIR = Path(os.environ.get("STOCK_CACHE_DIR", str(Path.home())))
+
+# ============================================================
 # 交易日历缓存
 # ============================================================
-TRADING_CALENDAR_CACHE = Path.home() / ".stock_news_trading_dates.json"
+TRADING_CALENDAR_CACHE = CACHE_DIR / ".stock_news_trading_dates.json"
 CACHE_EXPIRE_DAYS = 7  # 缓存过期天数
 
 # ============================================================
@@ -86,18 +133,18 @@ DOUBAO_TIMEOUT = 240     # 豆包 API 超时（秒）。综合分析输出很长
 # ============================================================
 # 全市场扫描一次约 40~50 秒，结果按「最新交易日」定稿，因此进程内缓存只做
 # 短期保鲜（防止盘中反复刷新），磁盘缓存负责跨重启复用。
-WATCHLIST_CACHE = Path.home() / ".stock_news_watchlist.json"
+WATCHLIST_CACHE = CACHE_DIR / ".stock_news_watchlist.json"
 WATCHLIST_TTL = 1800        # 进程内缓存 TTL（秒）
 WATCHLIST_DISK_TTL = 43200  # 磁盘缓存最长复用时长（秒，12 小时）
 
 # AI 精选批次（含次日验证结果）落盘：正确率要跨天累计，不能随进程丢。
-AI_PICKS_CACHE = Path.home() / ".stock_ai_picks.json"
+AI_PICKS_CACHE = CACHE_DIR / ".stock_ai_picks.json"
 
 # 新闻包也落盘：重启后端不该让「获取新闻」退回冷抓取（冷抓约 15 秒）。
 # 只复用当天的包，隔天的直接丢弃——新闻时效性以天为单位。
-NEWS_CACHE = Path.home() / ".stock_news_news.json"
+NEWS_CACHE = CACHE_DIR / ".stock_news_news.json"
 # AI 研判结果同样落盘：一次模型调用 70~130 秒，同一份新闻快照不该分析两遍。
-NEWS_ANALYSIS_CACHE = Path.home() / ".stock_news_analysis.json"
+NEWS_ANALYSIS_CACHE = CACHE_DIR / ".stock_news_analysis.json"
 
 # 当日行情「定稿」时刻（本地时间，"HH:MM"）：收盘 15:00 之后再留一段缓冲，
 # 等涨停池/日 K 数据落地，避免 15:00 刚过就把当天当作已定稿日扫描，

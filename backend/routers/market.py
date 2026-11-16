@@ -127,7 +127,7 @@ async def market_board_stocks(board_code: str, limit: int = Query(20, ge=1, le=1
             return {"board_code": board_code, "stocks": [], "error": str(exc)}
         except Exception as exc:  # noqa: BLE001
             return {"board_code": board_code, "stocks": [], "error": f"成分股获取失败: {exc}"}
-        return {"board_code": board_code.upper(), "stocks": stocks, "error": ""}
+        return {"board_code": board_code, "stocks": stocks, "error": ""}
 
     return await asyncio.to_thread(load)
 

@@ -63,6 +63,17 @@ export function removeWatch(userId: string, code: string): boolean {
   return Number(info.changes) > 0;
 }
 
+/** 批量移出（自选页「管理」模式）。返回实际删除的只数；非法代码直接跳过。 */
+export function removeManyWatch(userId: string, codes: string[]): number {
+  const stmt = db().prepare("DELETE FROM user_watchlist WHERE user_id = ? AND code = ?");
+  let n = 0;
+  for (const code of codes) {
+    if (!validCode(code)) continue;
+    if (Number(stmt.run(userId, code).changes) > 0) n += 1;
+  }
+  return n;
+}
+
 /** 整表替换顺序（拖拽排序 / 手动上移）。只认已存在的 code，多余的忽略。 */
 export function reorderWatch(userId: string, codes: string[]): number {
   const d = db();

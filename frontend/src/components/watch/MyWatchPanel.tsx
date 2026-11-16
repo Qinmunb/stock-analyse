@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, ListFilter, RefreshCw, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, ListChecks, ListFilter, RefreshCw, Trash2, X } from "lucide-react";
 import { useMyWatch } from "@/hooks/useMyWatch";
 import { fmtAmount, fmtPct, fmtPrice, tone } from "@/lib/market";
 import { onPageVisible, pageHidden } from "@/lib/page-visibility";
@@ -22,6 +22,9 @@ import KlinePanel from "./KlinePanel";
 // 「加自选」有两条路，用户按当时状态选：
 // 1. 全市场选股器（默认）：按涨幅/成交额/换手翻全市场，点一下就加 —— 应对"不知道买啥"；
 // 2. 搜索（在选股器里）：知道代码或名称时直接过滤。
+//
+// 「批量管理」（2026-11-06 新增）：进入管理模式后收起数字列，整行即勾选，
+// 顶部工具条做全选与批量移出；AI 精选验证失败自动移出的兜底手动通道。
 
 function quoteStamp(t: string | null): string {
   // 20261019150003 -> 10-19 15:00
@@ -40,11 +43,15 @@ const SORT_LABEL: Record<SortKey, string> = {
 };
 
 export default function MyWatchPanel() {
-  const { items, asOf, error, loading, pending, remove, reload } = useMyWatch();
+  const { items, asOf, error, loading, pending, remove, removeMany, reload } = useMyWatch();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [sort, setSort] = useState<SortKey>("manual");
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmCode, setConfirmCode] = useState<string | null>(null);
+  // 批量管理模式：勾选集合 + 「移出所选」的二次确认
+  const [manage, setManage] = useState(false);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [batchConfirm, setBatchConfirm] = useState(false);
   // 当前展开 K 线的股票代码（同时只开一个：手机上多开会让页面无限长）
   const [chartCode, setChartCode] = useState<string | null>(null);
   const [hoverCode, setHoverCode] = useState<string | null>(null);
@@ -67,6 +74,38 @@ export default function MyWatchPanel() {
     await remove(code);
     setBusy(null);
     setConfirmCode(null);
+  }
+
+  async function handleRemoveMany() {
+    if (!checked.size) return;
+    await removeMany([...checked]);
+    setChecked(new Set());
+    setBatchConfirm(false);
+  }
+
+  function toggleManage() {
+    if (!manage) {
+      setChecked(new Set());
+      setBatchConfirm(false);
+      setConfirmCode(null);
+      setChartCode(null);
+    }
+    setManage(!manage);
+  }
+
+  function toggleCheck(code: string) {
+    setChecked((cur) => {
+      const next = new Set(cur);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+  }
+
+  const allChecked = items.length > 0 && items.every((it) => checked.has(it.code));
+
+  function toggleAll() {
+    setChecked(allChecked ? new Set() : new Set(items.map((it) => it.code)));
   }
 
   const sorted = useMemo(() => {
@@ -131,6 +170,19 @@ export default function MyWatchPanel() {
             <span className="mw-add-full">{pickerOpen ? "收起" : "从全市场选"}</span>
             <span className="mw-add-short">{pickerOpen ? "收起" : "选股"}</span>
           </button>
+          {items.length > 0 && (
+            <button
+              type="button"
+              className={`mw-add-btn ${manage ? "active" : ""}`}
+              onClick={toggleManage}
+              aria-pressed={manage}
+              aria-label={manage ? "退出批量管理" : "进入批量管理"}
+            >
+              {manage ? <X /> : <ListChecks />}
+              <span className="mw-add-full">{manage ? "退出管理" : "批量管理"}</span>
+              <span className="mw-add-short">{manage ? "退出" : "管理"}</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -159,131 +211,226 @@ export default function MyWatchPanel() {
           )}
 
           {items.length > 0 && (
-            <ul className="mw-rows">
-              <li className="mw-rows-head">
-                <button
-                  type="button"
-                  className={`mw-c-name ${sort === "manual" ? "sorted" : ""}`}
-                  onClick={() => setSort("manual")}
-                  title="按加入顺序"
-                >
-                  证券
-                  {sort === "manual" && <ArrowDown className="mw-hint-ico" />}
-                </button>
-                <span className="mw-c-price">现价</span>
-                <button
-                  type="button"
-                  className={`mw-c-pct ${sort.startsWith("change") ? "sorted" : ""}`}
-                  onClick={() => toggleSort("change", "change_asc")}
-                  title={SORT_LABEL[sort === "change" ? "change_asc" : "change"]}
-                >
-                  涨跌幅
-                  {sort === "change" && <ArrowDown className="mw-hint-ico" />}
-                  {sort === "change_asc" && <ArrowUp className="mw-hint-ico" />}
-                </button>
-                <button
-                  type="button"
-                  className={`mw-c-turnover ${sort === "turnover" ? "sorted" : ""}`}
-                  onClick={() => setSort("turnover")}
-                  title="按换手率"
-                >
-                  换手
-                </button>
-                <button
-                  type="button"
-                  className={`mw-c-amount ${sort === "amount" ? "sorted" : ""}`}
-                  onClick={() => setSort("amount")}
-                  title="按成交额"
-                >
-                  成交额
-                </button>
-                <span className="mw-c-cap">市值</span>
-                <span className="mw-c-tools">操作</span>
-              </li>
-
-              {sorted.map((it) => {
-                const isConfirm = confirmCode === it.code;
-                const openChart = chartCode === it.code;
-                return (
-                  <li
-                    key={it.code}
-                    className={`mw-row ${busy === it.code ? "busy" : ""} ${
-                      isConfirm ? "confirming" : ""
-                    } ${openChart ? "chart-open" : ""} ${hoverCode === it.code ? "hover" : ""}`}
-                    onMouseEnter={() => setHoverCode(it.code)}
-                    onMouseLeave={() => setHoverCode(null)}
-                  >
-                    {/* 点「名称 + 代码」展开 K 线。做成按钮而不是整行覆盖：
-                        整行覆盖会和手机上的滚动手势冲突，也容易误触删除键。 */}
-                    <button
-                      type="button"
-                      className="mw-c-name mw-name-btn"
-                      onClick={() => setChartCode(openChart ? null : it.code)}
-                      aria-expanded={openChart}
-                      aria-label={`${openChart ? "收起" : "查看"} ${it.name} 的 K 线`}
-                    >
-                      <b className="mw-nm">{it.quote_name || it.name}</b>
-                      <small className="mw-cd">{it.code}</small>
-                      <ChevronRight className={`mw-nm-ico ${openChart ? "rot" : ""}`} />
-                    </button>
-
-                    <span className="mw-c-price num">{it.quoted ? fmtPrice(it.price) : "—"}</span>
-
-                    <span className={`mw-c-pct num ${tone(it.change_pct)}`}>
-                      <b>{it.quoted ? fmtPct(it.change_pct) : "—"}</b>
-                      {it.quoted && it.change !== null && <small>{fmtPrice(it.change)}</small>}
+            <>
+              {manage && (
+                <div className="mw-manage-bar">
+                  <button type="button" className="mw-manage-all" onClick={toggleAll}>
+                    <span className={`mw-check ${allChecked ? "on" : ""}`}>
+                      {allChecked && <Check />}
                     </span>
-
-                    <span className="mw-c-turnover num">
-                      {it.turnover_rate === null ? "—" : `${fmtPrice(it.turnover_rate)}%`}
-                    </span>
-                    <span className="mw-c-amount num">{fmtAmount(it.amount)}</span>
-                    <span className="mw-c-cap num">{fmtAmount(it.market_cap)}</span>
-
-                    <span className="mw-c-tools" onClick={(e) => e.stopPropagation()}>
-                      {isConfirm ? (
-                        <span className="mw-confirm">
-                          <button
-                            type="button"
-                            className="mw-confirm-yes"
-                            onClick={() => void handleRemove(it.code)}
-                            disabled={pending}
-                          >
-                            移出
-                          </button>
-                          <button
-                            type="button"
-                            className="mw-confirm-no"
-                            onClick={() => setConfirmCode(null)}
-                          >
-                            取消
-                          </button>
-                        </span>
-                      ) : (
+                    {allChecked ? "取消全选" : "全选"}
+                  </button>
+                  <span className="mw-manage-count">
+                    已选 {checked.size} / {items.length} 只
+                  </span>
+                  <div className="mw-manage-acts">
+                    {batchConfirm ? (
+                      <>
+                        <span className="mw-warn">移出所选 {checked.size} 只？</span>
                         <button
                           type="button"
-                          className="mw-tool danger"
-                          onClick={() => setConfirmCode(it.code)}
-                          disabled={pending}
-                          aria-label={`把 ${it.name} 移出自选`}
-                          title="移出自选"
+                          className="mw-confirm-yes"
+                          onClick={() => void handleRemoveMany()}
+                          disabled={pending || !checked.size}
                         >
-                          <Trash2 />
+                          移出
                         </button>
-                      )}
-                    </span>
-
-                    {openChart && (
-                      <KlinePanel
-                        code={it.code}
-                        name={it.quote_name || it.name}
-                        onClose={() => setChartCode(null)}
-                      />
+                        <button type="button" className="mw-confirm-no" onClick={() => setBatchConfirm(false)}>
+                          取消
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="mw-manage-del"
+                        onClick={() => setBatchConfirm(true)}
+                        disabled={!checked.size || pending}
+                      >
+                        <Trash2 />
+                        移出所选
+                      </button>
                     )}
-                  </li>
-                );
-              })}
-            </ul>
+                  </div>
+                </div>
+              )}
+
+              <ul className={`mw-rows ${manage ? "manage" : ""}`}>
+                <li className="mw-rows-head">
+                  {manage ? (
+                    <>
+                      <button
+                        type="button"
+                        className="mw-check-btn"
+                        onClick={toggleAll}
+                        aria-label={allChecked ? "取消全选" : "全选"}
+                      >
+                        <span className={`mw-check ${allChecked ? "on" : ""}`}>
+                          {allChecked && <Check />}
+                        </span>
+                      </button>
+                      <span className="mw-c-name">证券</span>
+                      <span aria-hidden />
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={`mw-c-name ${sort === "manual" ? "sorted" : ""}`}
+                        onClick={() => setSort("manual")}
+                        title="按加入顺序"
+                      >
+                        证券
+                        {sort === "manual" && <ArrowDown className="mw-hint-ico" />}
+                      </button>
+                      <span className="mw-c-price">现价</span>
+                      <button
+                        type="button"
+                        className={`mw-c-pct ${sort.startsWith("change") ? "sorted" : ""}`}
+                        onClick={() => toggleSort("change", "change_asc")}
+                        title={SORT_LABEL[sort === "change" ? "change_asc" : "change"]}
+                      >
+                        涨跌幅
+                        {sort === "change" && <ArrowDown className="mw-hint-ico" />}
+                        {sort === "change_asc" && <ArrowUp className="mw-hint-ico" />}
+                      </button>
+                      <button
+                        type="button"
+                        className={`mw-c-turnover ${sort === "turnover" ? "sorted" : ""}`}
+                        onClick={() => setSort("turnover")}
+                        title="按换手率"
+                      >
+                        换手
+                      </button>
+                      <button
+                        type="button"
+                        className={`mw-c-amount ${sort === "amount" ? "sorted" : ""}`}
+                        onClick={() => setSort("amount")}
+                        title="按成交额"
+                      >
+                        成交额
+                      </button>
+                      <span className="mw-c-cap">市值</span>
+                      <span className="mw-c-tools">操作</span>
+                    </>
+                  )}
+                </li>
+
+                {sorted.map((it) => {
+                  const isConfirm = confirmCode === it.code;
+                  const openChart = !manage && chartCode === it.code;
+                  const isChecked = checked.has(it.code);
+                  return (
+                    <li
+                      key={it.code}
+                      className={`mw-row ${busy === it.code ? "busy" : ""} ${
+                        isConfirm ? "confirming" : ""
+                      } ${openChart ? "chart-open" : ""} ${hoverCode === it.code ? "hover" : ""} ${
+                        manage && isChecked ? "checked" : ""
+                      }`}
+                      onMouseEnter={() => setHoverCode(it.code)}
+                      onMouseLeave={() => setHoverCode(null)}
+                    >
+                      {manage ? (
+                        <>
+                          {/* 管理模式：整行即勾选，点名称与勾选框等效 */}
+                          <button
+                            type="button"
+                            className="mw-check-btn"
+                            role="checkbox"
+                            aria-checked={isChecked}
+                            aria-label={`选择 ${it.name}`}
+                            onClick={() => toggleCheck(it.code)}
+                          >
+                            <span className={`mw-check ${isChecked ? "on" : ""}`}>
+                              {isChecked && <Check />}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="mw-c-name mw-name-btn"
+                            onClick={() => toggleCheck(it.code)}
+                          >
+                            <b className="mw-nm">{it.quote_name || it.name}</b>
+                            <small className="mw-cd">{it.code}</small>
+                          </button>
+                          <span aria-hidden />
+                        </>
+                      ) : (
+                        <>
+                          {/* 点「名称 + 代码」展开 K 线。做成按钮而不是整行覆盖：
+                              整行覆盖会和手机上的滚动手势冲突，也容易误触删除键。 */}
+                          <button
+                            type="button"
+                            className="mw-c-name mw-name-btn"
+                            onClick={() => setChartCode(openChart ? null : it.code)}
+                            aria-expanded={openChart}
+                            aria-label={`${openChart ? "收起" : "查看"} ${it.name} 的 K 线`}
+                          >
+                            <b className="mw-nm">{it.quote_name || it.name}</b>
+                            <small className="mw-cd">{it.code}</small>
+                            <ChevronRight className={`mw-nm-ico ${openChart ? "rot" : ""}`} />
+                          </button>
+
+                          <span className="mw-c-price num">{it.quoted ? fmtPrice(it.price) : "—"}</span>
+
+                          <span className={`mw-c-pct num ${tone(it.change_pct)}`}>
+                            <b>{it.quoted ? fmtPct(it.change_pct) : "—"}</b>
+                            {it.quoted && it.change !== null && <small>{fmtPrice(it.change)}</small>}
+                          </span>
+
+                          <span className="mw-c-turnover num">
+                            {it.turnover_rate === null ? "—" : `${fmtPrice(it.turnover_rate)}%`}
+                          </span>
+                          <span className="mw-c-amount num">{fmtAmount(it.amount)}</span>
+                          <span className="mw-c-cap num">{fmtAmount(it.market_cap)}</span>
+
+                          <span className="mw-c-tools" onClick={(e) => e.stopPropagation()}>
+                            {isConfirm ? (
+                              <span className="mw-confirm">
+                                <button
+                                  type="button"
+                                  className="mw-confirm-yes"
+                                  onClick={() => void handleRemove(it.code)}
+                                  disabled={pending}
+                                >
+                                  移出
+                                </button>
+                                <button
+                                  type="button"
+                                  className="mw-confirm-no"
+                                  onClick={() => setConfirmCode(null)}
+                                >
+                                  取消
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="mw-tool danger"
+                                onClick={() => setConfirmCode(it.code)}
+                                disabled={pending}
+                                aria-label={`把 ${it.name} 移出自选`}
+                                title="移出自选"
+                              >
+                                <Trash2 />
+                              </button>
+                            )}
+                          </span>
+                        </>
+                      )}
+
+                      {openChart && (
+                        <KlinePanel
+                          code={it.code}
+                          name={it.quote_name || it.name}
+                          onClose={() => setChartCode(null)}
+                        />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
 
           {items.length > 0 && (

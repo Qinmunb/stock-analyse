@@ -139,6 +139,15 @@ export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
   const snapshot = useSyncExternalStore(subscribeNewsSnapshot, getNewsSnapshot, getNewsSnapshot);
   const mode = analysis?.analysis_mode;
   const analyzing = loading && phase === "analyzing";
+  // 模型供应商显示名。以前这里写死「豆包综合分析」，换供应商后就成了假话。
+  const providerLabel =
+    {
+      doubao: "豆包",
+      workbuddy: "WorkBuddy",
+      deepseek: "DeepSeek",
+      glm: "GLM",
+      kimi: "Kimi",
+    }[analysis?.llm_provider ?? ""] ?? "外部模型";
 
   const env = analysis?.market_environment ?? null;
   const flow = analysis?.capital_flow ?? null;
@@ -170,7 +179,7 @@ export default function AiAnalysisPanel({ analysis, loading, phase }: Props) {
             : analysis
               ? mode === "local-evidence"
                 ? "本地证据分析"
-                : "豆包综合分析"
+                : `${providerLabel}综合分析`
               : "待生成"}
         </div>
       </div>

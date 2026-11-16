@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { currentUserId } from "@/lib/session-user";
-import { MAX_WATCH_STOCKS, addWatch, listWatch, removeWatch, reorderWatch, validCode } from "@/lib/watch-store";
+import { MAX_WATCH_STOCKS, addWatch, listWatch, removeManyWatch, reorderWatch, validCode } from "@/lib/watch-store";
 import { fetchStockQuotes } from "@/lib/stock-quote";
 
 // 「我的自选」读写。
@@ -88,11 +88,18 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   const userId = currentUserId(request);
-  const code = String(request.nextUrl.searchParams.get("code") || "").trim();
-  if (!validCode(code)) {
+  // 单只 ?code=600000；批量 ?codes=600000,000001（自选页「管理」模式）
+  const single = request.nextUrl.searchParams.get("code") || "";
+  const batch = request.nextUrl.searchParams.get("codes") || "";
+  const codes = batch
+    ? batch.split(",").map((c) => c.trim())
+    : [single.trim()];
+  const clean = [...new Set(codes.filter(validCode))];
+  if (!clean.length) {
     return NextResponse.json({ error: "股票代码不合法" }, { status: 400 });
   }
-  return NextResponse.json({ ok: true, removed: removeWatch(userId, code) });
+  const removed = removeManyWatch(userId, clean);
+  return NextResponse.json({ ok: true, removed });
 }
 
 export async function PATCH(request: NextRequest) {
