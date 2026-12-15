@@ -112,6 +112,9 @@ TTL_BREADTH = MARKET_TTL_BREADTH
 TTL_POOLS = MARKET_TTL_POOLS
 TTL_MOVERS = MARKET_TTL_MOVERS
 TTL_ALL_BOARDS = 60
+# 降级结果（上游不可用时的空值）的缓存时长：既要避免每次轮询重撞超时，
+# 又要让上游恢复后尽快自愈，所以取成功 TTL 的一半左右。
+TTL_DEGRADED = 15
 
 CLIST_PAGE_SIZE = 100
 CLIST_MAX_PAGES = 60
@@ -199,6 +202,18 @@ def _cached(key: str, ttl: float, producer: Callable[[], Any]) -> Any:
     return value
 
 
+def _remember(key: str, value: Any, ttl: float) -> Any:
+    """把一次「失败降级」的结果也写进缓存。
+
+    不加这层，上游被重置期间每次轮询都要重新撞超时：接口虽然返回 200，
+    用户看到的是每次刷新都卡几秒。降级结果的 TTL 要短于成功值，
+    这样上游恢复后能尽快自愈。
+    """
+    with _CACHE_LOCK:
+        _CACHE[key] = (time.monotonic(), value)
+    return value
+
+
 def clear_cache() -> None:
     """清空缓存（测试或手动强制刷新时使用）。"""
     with _CACHE_LOCK:
@@ -210,6 +225,26 @@ def clear_cache() -> None:
 # ------------------------------------------------------------
 
 _EM_PREFERRED: dict[str, str | None] = {"host": None}
+
+# 东财熔断器：全 host 失败后的一段时间内直接快速失败，不再付出连接超时代价。
+# 起因：本机 2026-11 起 push2/push2delay 被远端重置，每次 overview 都要先撞两次
+# 12s 超时才降级到新浪 —— 界面表现为「打开首页转圈 3~7 秒」。
+_EM_BREAKER: dict[str, float] = {"down_until": 0.0, "streak": 0.0}
+EM_BREAKER_SECONDS = 30.0
+
+
+def _em_breaker_open() -> bool:
+    return time.monotonic() < _EM_BREAKER["down_until"]
+
+
+def _em_breaker_trip() -> None:
+    _EM_BREAKER["down_until"] = time.monotonic() + EM_BREAKER_SECONDS
+    _EM_BREAKER["streak"] = _EM_BREAKER["streak"] + 1
+
+
+def _em_breaker_reset() -> None:
+    _EM_BREAKER["down_until"] = 0.0
+    _EM_BREAKER["streak"] = 0.0
 
 
 def _em_host_order() -> list[str]:
@@ -223,9 +258,15 @@ def em_clist(params: dict[str, Any], timeout: float = TIMEOUT) -> dict[str, Any]
     """
     调用东方财富 clist 接口，自动在可用 host 之间切换。
 
-    返回原始 JSON dict；全部 host 失败时抛 requests.RequestException。
+    返回原始 JSON dict；全部 host 失败（或处于熔断窗口内）时抛
+    requests.RequestException，由调用方降级到新浪。
     成功的 host 会被记住，避免每次轮询都重试已失效的域名。
     """
+    if _em_breaker_open():
+        raise requests.RequestException(
+            f"东方财富接口熔断中（{EM_BREAKER_SECONDS:.0f}s 内不再重试）"
+        )
+
     last_error: Exception | None = None
     for host in _em_host_order():
         url = f"https://{host}{EASTMONEY_CLIST_PATH}"
@@ -236,12 +277,14 @@ def em_clist(params: dict[str, Any], timeout: float = TIMEOUT) -> dict[str, Any]
             if not isinstance(data, dict) or data.get("rc") not in (0, None):
                 raise ValueError(f"clist 返回异常 rc={data.get('rc') if isinstance(data, dict) else '?'}")
             _EM_PREFERRED["host"] = host
+            _em_breaker_reset()
             return data
         except Exception as exc:  # noqa: BLE001 - 逐 host 降级
             last_error = exc
             if _EM_PREFERRED["host"] == host:
                 _EM_PREFERRED["host"] = None
             continue
+    _em_breaker_trip()
     raise requests.RequestException(f"东方财富接口全部不可用: {last_error}")
 
 
@@ -513,7 +556,7 @@ def fetch_boards(board_type: str = "industry", use_cache: bool = True) -> list[d
             return _cached(f"{key}:sina", TTL_ALL_BOARDS, lambda: _sina_boards(board_type))
         except Exception as sina_exc:  # noqa: BLE001
             print(f"  [Market] 新浪板块同样失败: {sina_exc}")
-            return []
+            return _remember(f"{key}:sina", [], TTL_DEGRADED)
 
 
 _LEVEL_SUFFIX = re.compile(r"(?:[ⅠⅡⅢⅣⅤⅥ]|[0-9]+级?)$")
@@ -691,7 +734,7 @@ def fetch_market_breadth() -> dict[str, Any]:
         return _cached(key, TTL_BREADTH, producer)
     except Exception as exc:  # noqa: BLE001
         print(f"  [Market] 市场宽度获取失败: {exc}")
-        return {}
+        return _remember(key, {}, TTL_DEGRADED)
 
 
 # ============================================================
@@ -730,7 +773,9 @@ def fetch_emotion_pools() -> dict[str, Any]:
             "fetched_at": _now_cn().strftime("%Y-%m-%d %H:%M:%S"),
             "source": "eastmoney",
         }
-        for name, path in _POOL_PATHS.items():
+
+        def load(item: tuple[str, str]) -> tuple[str, int | None]:
+            name, path = item
             try:
                 resp = requests.get(
                     EASTMONEY_POOL_BASE + path.format(ut=EASTMONEY_POOL_UT, date=date),
@@ -740,9 +785,14 @@ def fetch_emotion_pools() -> dict[str, Any]:
                 resp.raise_for_status()
                 payload = resp.json()
                 data = payload.get("data") or {}
-                result[name] = int(data.get("tc") or 0)
-            except Exception:  # noqa: BLE001
-                result[name] = None
+                return name, int(data.get("tc") or 0)
+            except Exception:  # noqa: BLE001 - 单个池子失败只影响自己
+                return name, None
+
+        # 四个池子互不依赖，并行取；串行时最坏情况是 4×TIMEOUT。
+        with ThreadPoolExecutor(max_workers=len(_POOL_PATHS), thread_name_prefix="pool") as pool:
+            for name, value in pool.map(load, list(_POOL_PATHS.items())):
+                result[name] = value
         # 炸板率 = 炸板 / (炸板 + 涨停)，衡量封板质量
         if result.get("broken") is not None and result.get("limit_up") is not None:
             denom = result["broken"] + result["limit_up"]
@@ -755,7 +805,7 @@ def fetch_emotion_pools() -> dict[str, Any]:
         return _cached(key, TTL_POOLS, producer)
     except Exception as exc:  # noqa: BLE001
         print(f"  [Market] 情绪池获取失败: {exc}")
-        return {}
+        return _remember(key, {}, TTL_DEGRADED)
 
 
 # ============================================================
@@ -800,7 +850,7 @@ def fetch_movers(limit: int = 10) -> dict[str, list[dict[str, Any]]]:
         return _cached("movers", TTL_MOVERS, producer)
     except Exception as exc:  # noqa: BLE001
         print(f"  [Market] 涨跌榜获取失败: {exc}")
-        return {"gainers": [], "losers": []}
+        return _remember("movers", {"gainers": [], "losers": []}, TTL_DEGRADED)
 
 
 def fetch_board_stocks(board_code: str, limit: int = 20) -> list[dict[str, Any]]:
@@ -896,11 +946,38 @@ def build_market_context(include_breadth: bool = True) -> dict[str, Any]:
     """
     sources: list[dict[str, Any]] = []
 
-    indices = fetch_indices()
+    # 六路数据源互相独立，串行跑等于把各自延迟相加（冷启动 3~7s）。
+    # 这里并行取，总耗时收敛到最慢那一路；每路内部已有 TTL 缓存与降级。
+    tasks: dict[str, Callable[[], Any]] = {
+        "indices": fetch_indices,
+        "industry": lambda: fetch_boards("industry"),
+        "concept": lambda: fetch_boards("concept"),
+        "pools": fetch_emotion_pools,
+        "movers": lambda: fetch_movers(10),
+    }
+    if include_breadth:
+        tasks["breadth"] = fetch_market_breadth
+
+    results: dict[str, Any] = {}
+    with ThreadPoolExecutor(max_workers=len(tasks), thread_name_prefix="mkt") as pool:
+        futures = {name: pool.submit(fn) for name, fn in tasks.items()}
+
+        def take(name: str, default: Any) -> Any:
+            try:
+                return futures[name].result()
+            except Exception as exc:  # noqa: BLE001 - 单路失败不影响其余
+                print(f"  [Market] {name} 汇总失败: {exc}")
+                return default
+
+        indices = take("indices", [])
+        industry = take("industry", [])
+        concept = take("concept", [])
+        pools = take("pools", {})
+        movers = take("movers", {"gainers": [], "losers": []})
+        breadth = take("breadth", {}) if include_breadth else {}
+
     sources.append(_source_status("腾讯指数行情", bool(indices), f"{len(indices)} 个指数"))
 
-    industry = fetch_boards("industry")
-    concept = fetch_boards("concept")
     board_source = (industry[0]["source"] if industry else (concept[0]["source"] if concept else ""))
     sources.append(
         _source_status(
@@ -910,16 +987,12 @@ def build_market_context(include_breadth: bool = True) -> dict[str, Any]:
         )
     )
 
-    pools = fetch_emotion_pools()
     sources.append(_source_status("东财情绪池", bool(pools.get("trade_date")), f"交易日 {pools.get('trade_date') or '-'}"))
 
-    movers = fetch_movers(10)
     got_movers = bool(movers["gainers"] or movers["losers"])
     sources.append(_source_status("东财涨跌榜", got_movers, f"涨 {len(movers['gainers'])} / 跌 {len(movers['losers'])}"))
 
-    breadth: dict[str, Any] = {}
     if include_breadth:
-        breadth = fetch_market_breadth()
         sources.append(
             _source_status(
                 "全市场宽度",

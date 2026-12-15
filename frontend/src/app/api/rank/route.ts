@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
+import { swr } from "@/lib/server-cache";
 
 // 涨跌榜代理：浏览器直连东方财富在该网络不可达，
 // 改由 Next 服务端访问新浪排行接口（无 CORS 限制）。
+// 榜单是 10 条快照，2 秒内复用即可，用户感知不到差异，却省掉两次上游往返。
 const SINA_RANK_URL =
   "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData";
+
+const TTL_MS = 3000;
+const STALE_MS = 12000;
 
 function buildUrl(asc: string): string {
   const params = new URLSearchParams({
@@ -39,7 +44,7 @@ function toMover(item: RankRow) {
   };
 }
 
-export async function GET() {
+async function load() {
   try {
     const headers = {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
@@ -50,15 +55,25 @@ export async function GET() {
       fetch(buildUrl("1"), { headers, signal: AbortSignal.timeout(15000), cache: "no-store" }),
     ]);
     const [gainers, losers] = await Promise.all([gResp.json(), lResp.json()]);
-    return NextResponse.json({
+    return {
       gainers: (Array.isArray(gainers) ? gainers : []).map(toMover),
       losers: (Array.isArray(losers) ? losers : []).map(toMover),
       source: "sina",
-    });
+    };
   } catch (e) {
-    return NextResponse.json(
-      { gainers: [], losers: [], source: "sina", error: e instanceof Error ? e.message : "rank failed" },
-      { status: 200 }
-    );
+    return {
+      gainers: [],
+      losers: [],
+      source: "sina",
+      error: e instanceof Error ? e.message : "rank failed",
+    };
   }
+}
+
+export async function GET() {
+  const { value, age } = await swr("rank", TTL_MS, load, STALE_MS);
+  return NextResponse.json(value, {
+    status: 200,
+    headers: { "x-cache-age": String(Math.round(age)) },
+  });
 }

@@ -7,7 +7,7 @@ import { Bell, BellRing, History, LayoutGrid, Newspaper, SlidersHorizontal, Star
 import ThemePicker from "./ThemePicker";
 
 const NAV_ITEMS = [
-  { href: "/", label: "盘前", en: "Briefing", Icon: Sunrise },
+  { href: "/", label: "首页", en: "Home", Icon: Sunrise },
   { href: "/brief", label: "简报", en: "Morning Brief", Icon: Newspaper },
   { href: "/alerts", label: "预警", en: "Alerts", Icon: BellRing },
   { href: "/review", label: "复盘", en: "Review", Icon: History },
@@ -75,12 +75,12 @@ export default function TopNav() {
   return (
     <header className="nav">
       <div className="nav-inner">
-        <Link href="/" className="brand" title="盘前作战台">
+        <Link href="/" className="brand" title="覃花顺">
           <span className="brand-mark" aria-hidden>
-            盘
+            覃
           </span>
-          盘前<em>.</em>
-          <small>Pre-Market Terminal</small>
+          覃花顺<em>.</em>
+          <small>THS Terminal</small>
         </Link>
 
         <nav className="nav-links" aria-label="主导航">

@@ -369,12 +369,18 @@ export interface WatchPick {
   // ---- 条件 ② ----
   /** 近 3 个交易日累计涨跌幅，必须 ≥ -10 */
   change_3d?: number | null;
-  /** 近 5 个交易日累计涨跌幅（方案三条件②③的判定依据） */
+  /** 近 5 个交易日累计涨跌幅（方案三条件②的判定依据） */
   change_5d?: number | null;
-  /** 近日成交额（元，universe 快照的最新交易日；方案三条件⑥），缺数据为 null */
+  /** 近日成交额（元，universe 快照的最新交易日），参考列，缺数据为 null */
   amount?: number | null;
   // ---- 条件 ③：近 3 日收盘都不破当日 5 日均线 ----
   ma5_hold_3d?: boolean | null;
+  /** 收盘价偏离 5 日均线的百分比（方案三条件③的判定依据） */
+  ma5_gap?: number | null;
+  /** T 日收盘价是否等于当日最高价（即封在涨停板上）；方案四/五的判定依据 */
+  sealed?: boolean | null;
+  /** T 日开盘涨幅（开盘 / 前收 - 1，%），参考列 */
+  t_open_chg?: number | null;
   // ---- 板块参考（非筛选条件） ----
   board_code?: string | null;
   board_name?: string | null;
@@ -394,6 +400,29 @@ export interface WatchPick {
   /** 当日盘中是否仍站在 10 日线上方；null 表示实时数据缺失 */
   board_live_above?: boolean | null;
   board_live_known?: boolean;
+  // ---- 合并池（方案九）专用：这只股票命中了哪几个口径 ----
+  /** 命中口径名列表，例如 ["二条件","三条件·封板","四条件·加速封板","三条件·强势加速"] */
+  merged_hits?: string[] | null;
+  /** 命中口径的个数（1~4），用于按共振强度排序 */
+  merged_hit_count?: number | null;
+  // ---- 严重异动风险（方案十）专用 ----
+  /** 最近 10 个交易日收盘涨跌幅偏离值累计（%），个股涨跌幅 − 对应指数涨跌幅 */
+  anomaly_dev10?: number | null;
+  /** 最近 2 个交易日累计偏离值（%） */
+  anomaly_dev2?: number | null;
+  anomaly_events3?: number | null;
+  anomaly_triggered?: boolean | null;
+  anomaly_forecast?: boolean | null;
+  anomaly_need?: number | null;
+  /** 该股单日涨停幅度（%），10/20/30 */
+  anomaly_limit_pct?: number | null;
+  anomaly_dev30?: number | null;
+  anomaly_trigger_price?: number | null;
+  anomaly_rule?: string | null;
+  anomaly_benchmark?: string | null;
+  anomaly_index_assumption?: number | null;
+  anomaly_status?: string | null;
+  anomaly_rule_version?: string;
 }
 
 /** 兼容旧字段名：旧契约里这个类型叫 WatchStock（且含跌超组专用字段）。 */
@@ -433,18 +462,65 @@ export interface WatchFunnel {
   no_board: number;
   /** 截至昨收符合、但按当日实时涨跌板块已跌破 10 日线的数量 */
   live_broken?: number;
-  /** 方案二③（2026-10-25）：近 3 日收盘不破 5 日线 */
-  ma5_hold: number;
-  /** 方案二④：现价 ≤ 20 元 = 方案二最终 picks */
-  price_cap: number;
-  /** 方案三②③（2026-10-28）：周累计涨跌幅在 -15%~+30% 区间。旧缓存产物可能没有这些键，故为可选 */
-  week_band?: number;
-  /** 方案三④：所属板块在 10 日线上方（截至昨收） */
-  week_board?: number;
-  /** 方案三⑤：现价 < 15 元 */
-  week_price?: number;
-  /** 方案三⑥：近日成交额 > 5 亿元 = 方案三最终 picks */
-  week_amount?: number;
+  /** 方案三②（2026-11-18 改版）：当日涨停（T-0）的数量。旧缓存可能没有这些键，故为可选 */
+  strong_today?: number;
+  /** 方案三③：当日涨停 且 近 5 日累计涨幅 > 30% */
+  strong_gain?: number;
+  /** 方案三④：再叠加收盘偏离 5 日均线 ≥ 15% = 方案三最终 picks */
+  strong_gap?: number;
+  /** 当日涨停但 5 日涨幅 / 偏离度缺数据而无法判定的数量 */
+  strong_missing?: number;
+  /** 方案四（2026-11-24）：近 5 日累计涨幅 > 30% 的数量 */
+  sealed_gain?: number;
+  /** 方案四：再叠加 T 日收盘封板 = 二条件最终 picks */
+  sealed_close?: number;
+  /** 方案五：再叠加连板 ≥ 2 = 三条件最终 picks */
+  sealed_streak?: number;
+  /** 5 日涨幅 / 封板 / 连板缺数据而无法判定的数量 */
+  sealed_missing?: number;
+  /** 方案六（2026-11-25）：当日开盘涨幅 > 3% 的数量 */
+  combo_open?: number;
+  /** 方案六②：再叠加近 5 日累计涨幅 > 30% */
+  combo_gain?: number;
+  /** 方案六③：再叠加连板 ≥ 2 */
+  combo_streak?: number;
+  /** 方案六④：再叠加偏离 5 日均线 15%~20%（触板候选最终） */
+  combo_gap?: number;
+  /** 方案六⑤：再叠加 T 日收盘封板 = 最终可成交 picks */
+  combo_sealed?: number;
+  /** 开盘涨幅 / 5 日涨幅 / 偏离度 / 封板缺数据而无法判定的数量 */
+  combo_missing?: number;
+  /** 方案七/八（2026-11-25）：筛选日涨停（days_since_limit_up==0）数量 */
+  stable_today?: number;
+  /** 稳定池基础：5日>30% + 连板≥2 + 偏离15~20% */
+  stable_base?: number;
+  /** 稳定A：过连板≥4+价≥10、只差大盘门槛前的数量 */
+  stable_a_pool?: number;
+  /** 稳定A 最终（再要求大盘上涨家数≥40%） */
+  stable_a?: number;
+  /** 稳定B 最终（连板≥3 + 5日≥40% + 价≥10） */
+  stable_b?: number;
+  /** 因 5日涨幅/偏离度/收盘价缺数据而未参与判定的数量 */
+  stable_missing?: number;
+  /** 当日全市场上涨家数占比（%，方案A 的择时开关） */
+  stable_breadth?: number | null;
+  /** 方案九（2026-11-25）：来自二条件·强势封板的只数 */
+  merged_dual?: number;
+  /** 合并池：来自三条件·封板连板的只数 */
+  merged_triple?: number;
+  /** 合并池：来自四条件·加速封板的只数 */
+  merged_combo?: number;
+  /** 合并池：来自三条件·强势加速的只数 */
+  merged_week?: number;
+  /** 合并池：四口径并集去重后总数 */
+  merged_union?: number;
+  /** 合并池：只被 1 个口径命中的只数 */
+  merged_overlap?: number;
+  /** 方案十（2026-11-25）：已触发严重异常波动的只数 */
+  anomaly_triggered?: number;
+  anomaly_forecast?: number;
+  /** 方案十：合计被剔除的只数 */
+  anomaly_excluded?: number;
 }
 
 export interface WatchPickGroup {
@@ -475,6 +551,13 @@ export interface WatchScanMeta {
 }
 
 export interface WatchlistResult {
+  screen_mode?: "intraday" | "close";
+  provisional?: boolean;
+  quote_time_start?: string;
+  quote_time_end?: string;
+  screening_note?: string;
+  live_coverage?: { received: number; requested: number; candidates: number; calculated: number };
+  screen_rule_version?: string;
   trade_date: string;
   generated_at: string;
   from_cache: boolean;
@@ -484,10 +567,22 @@ export interface WatchlistResult {
   picks: WatchPickGroup;
   /** 截至昨收入选、但按当日实时涨跌板块已跌破 10 日线的个股 */
   picks_live_broken?: WatchPickGroup;
-  /** 方案二（2026-10-25 新增，四条件 · 均线低价口径）交集结果 */
-  picks_ma5?: WatchPickGroup;
-  /** 方案三（2026-10-28 新增，六条件 · 周涨幅温和口径）交集结果 */
+  /** 方案三（2026-11-18 改版，三条件 · 强势加速口径）交集结果 */
   picks_week?: WatchPickGroup;
+  /** 方案四（2026-11-24 新增，二条件 · 强势封板口径）交集结果 */
+  picks_dual?: WatchPickGroup;
+  /** 方案五（2026-11-24 新增，三条件 · 封板连板口径）交集结果 */
+  picks_triple?: WatchPickGroup;
+  /** 方案六（2026-11-25 新增，四条件 · 加速封板口径）交集结果 */
+  picks_combo?: WatchPickGroup;
+  /** 方案七（2026-11-25 新增，稳定A · 高胜率低回撤，可执行不要求封板） */
+  picks_stable_a?: WatchPickGroup;
+  /** 方案八（2026-11-25 新增，稳定B · 宽口径，可执行不要求封板） */
+  picks_stable_b?: WatchPickGroup;
+  /** 方案九（2026-11-25 新增，合并池 · 四口径并集去重） */
+  picks_merged?: WatchPickGroup;
+  /** 方案十（2026-11-25 新增，已剔除 · 严重异动风险） */
+  picks_anomaly?: WatchPickGroup;
   /** 板块参考：站上 10 日线的行业板块 */
   board_ref: WatchBoardGroup;
   funnel?: WatchFunnel | null;
@@ -499,6 +594,8 @@ export interface WatchlistResult {
 export type WatchlistResponse = WatchlistResult;
 
 export interface WatchlistStatus {
+  screen_mode?: "intraday" | "close";
+  provisional?: boolean;
   trade_date: string;
   cached: boolean;
   generated_at: string;

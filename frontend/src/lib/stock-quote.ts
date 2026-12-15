@@ -23,6 +23,10 @@ const F = {
   price: 3,
   prevClose: 4,
   open: 5,
+  /** 买一价/量的起始下标：9,10 买一 … 17,18 买五 */
+  bid1: 9,
+  /** 卖一价/量的起始下标：19,20 卖一 … 27,28 卖五 */
+  ask1: 19,
   time: 30,
   change: 31,
   changePct: 32,
@@ -34,13 +38,24 @@ const F = {
   floatCap: 44,
   totalCap: 45,
   pb: 46,
+  limitUp: 47,
+  limitDown: 48,
+  volRatio: 49,
+  avgPrice: 51,
 } as const;
+
+export interface QuoteLevel {
+  price: number | null;
+  /** 挂单手数 */
+  vol: number | null;
+}
 
 export interface StockQuote {
   code: string;
   name: string;
   price: number | null;
   prev_close: number | null;
+  open: number | null;
   change: number | null;
   change_pct: number | null;
   high: number | null;
@@ -48,6 +63,15 @@ export interface StockQuote {
   turnover_rate: number | null;
   amount: number | null; // 成交额（元）
   market_cap: number | null; // 总市值（元）
+  amplitude: number | null; // 振幅 %
+  limit_up: number | null;
+  limit_down: number | null;
+  vol_ratio: number | null; // 量比
+  avg_price: number | null; // 均价
+  /** 买一 → 买五（腾讯是「价,量」成对） */
+  bids: QuoteLevel[];
+  /** 卖一 → 卖五 */
+  asks: QuoteLevel[];
   time: string | null; // YYYYMMDDHHMMSS
   ok: boolean;
 }
@@ -74,11 +98,20 @@ function parseLine(line: string): StockQuote | null {
   const price = num(fields[F.price]);
   const ok = price !== null && price > 0;
   if (!fields[F.name]) return null;
+
+  /** 五档成对取值：买一价/量在 9/10，卖一在 19/20，每档步进 2。 */
+  const levels = (start: number): QuoteLevel[] =>
+    [0, 1, 2, 3, 4].map((i) => ({
+      price: num(fields[start + i * 2]),
+      vol: num(fields[start + i * 2 + 1]),
+    }));
+
   return {
     code,
     name: fields[F.name],
     price,
     prev_close: num(fields[F.prevClose]),
+    open: num(fields[F.open]),
     change: num(fields[F.change]),
     change_pct: num(fields[F.changePct]),
     high: num(fields[F.high]),
@@ -94,6 +127,13 @@ function parseLine(line: string): StockQuote | null {
       const yi = num(fields[F.totalCap]);
       return yi === null ? null : yi * 100000000;
     })(),
+    amplitude: num(fields[F.amplitude]),
+    limit_up: num(fields[F.limitUp]),
+    limit_down: num(fields[F.limitDown]),
+    vol_ratio: num(fields[F.volRatio]),
+    avg_price: num(fields[F.avgPrice]),
+    bids: levels(F.bid1),
+    asks: levels(F.ask1),
     time: fields[F.time] || null,
     ok,
   };
@@ -148,6 +188,7 @@ export async function fetchStockQuotes(codes: string[]): Promise<StockQuote[]> {
       name: "",
       price: null,
       prev_close: null,
+      open: null,
       change: null,
       change_pct: null,
       high: null,
@@ -155,6 +196,13 @@ export async function fetchStockQuotes(codes: string[]): Promise<StockQuote[]> {
       turnover_rate: null,
       amount: null,
       market_cap: null,
+      amplitude: null,
+      limit_up: null,
+      limit_down: null,
+      vol_ratio: null,
+      avg_price: null,
+      bids: [],
+      asks: [],
       time: null,
       ok: false,
       ...(lastError ? {} : {}),

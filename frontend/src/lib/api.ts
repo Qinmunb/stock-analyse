@@ -15,7 +15,7 @@ export async function fetchBackend<T>(path: string, body?: unknown, timeoutMs = 
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: res.statusText }));
-      throw new Error(err.detail || `HTTP ${res.status}`);
+      throw new Error(err.detail || err.error || `HTTP ${res.status}`);
     }
 
     return res.json();

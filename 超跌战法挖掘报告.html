@@ -1,0 +1,79 @@
+<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>以超跌为起点的战法挖掘报告</title><style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2128;--bd:#30363d;--fg:#e6edf3;--muted:#8b949e;
+--accent:#58a6ff;--red:#f85149;--green:#3fb950;--yellow:#d29922;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Segoe UI","Noto Sans SC",sans-serif;
+font-size:15px;line-height:1.75}
+.wrap{max-width:1080px;margin:0 auto;padding:40px 28px 80px}
+h1{font-size:28px;margin:0 0 6px;background:linear-gradient(90deg,#58a6ff,#a371f7);-webkit-background-clip:text;
+-webkit-text-fill-color:transparent;background-clip:text}
+h2{font-size:21px;margin:38px 0 14px;padding-left:11px;border-left:4px solid var(--accent)}
+h3{font-size:17px;margin:26px 0 10px;color:var(--accent)}
+p{margin:10px 0}
+blockquote{margin:14px 0;padding:12px 16px;background:var(--panel);border-left:3px solid var(--accent);
+border-radius:6px;color:var(--muted);font-size:13.5px;line-height:1.7}
+blockquote p{margin:3px 0}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:var(--panel);
+border-radius:8px;overflow:hidden}
+th{background:var(--panel2);color:var(--fg);font-weight:600;text-align:left;padding:9px 12px;
+border-bottom:2px solid var(--bd);white-space:nowrap}
+td{padding:8px 12px;border-bottom:1px solid var(--bd);vertical-align:top}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:#1c2128}
+tbody tr:nth-child(even) td{background:rgba(255,255,255,.015)}
+code{background:var(--panel2);padding:1.5px 6px;border-radius:4px;font-size:12.5px;color:#ffa657;
+font-family:"JetBrains Mono",Consolas,monospace}
+strong{color:#fff;font-weight:600}
+ul,ol{padding-left:24px;margin:10px 0}
+li{margin:6px 0}
+hr{border:none;border-top:1px solid var(--bd);margin:40px 0}
+.num-pos{color:var(--green)} .num-neg{color:var(--red)}
+.card{background:var(--panel);border:1px solid var(--bd);border-radius:10px;padding:18px 22px;margin:18px 0}
+.card h3{margin-top:0}
+.tag{display:inline-block;padding:1px 8px;border-radius:20px;font-size:12px;margin-right:6px}
+.tag.good{background:rgba(63,185,80,.15);color:var(--green);border:1px solid rgba(63,185,80,.4)}
+.tag.bad{background:rgba(248,81,73,.15);color:var(--red);border:1px solid rgba(248,81,73,.4)}
+</style></head><body><div class='wrap'><h1>以「超跌」为起点的战法挖掘报告</h1>
+<blockquote><p>数据窗口：<strong>2026-03-02 ~ 2026-11-23，共 180 个交易日</strong>；超跌候选（5日累计跌幅≤-15%）<strong>26495 条个股×日记录、3877 只股票</strong>。</p><p>全部特征只用 T 日及以前数据（无未来函数）；收益口径 T 日收盘买入、T+n 收盘卖出；平盘算错。</p><p>复现脚本：<code>s30_superdrop_features.py</code> … <code>s48_attrib.py</code>（<code>C:/dsh-workspace/stock_verify/</code>）。</p></blockquote>
+<h2>一、结论先行</h2>
+<p><strong>以超跌为起点，挖不出可以稳定盈利的「选股战法」。</strong> 这次挖出过一批胜率 77%~95% 的规则，但逐一归因后全部作废——它们不是选股能力，而是<strong>极少数暴跌日的市场 beta</strong>（<code>mkt_up≤10</code> 的 8 天贡献了几乎全部收益，剔除后立刻转负）。</p>
+<p>真正站得住脚、且可执行的结论只有三条：</p>
+<ol><li><strong>超跌本身是负 alpha，越跌越买是错的。</strong> 超跌池 T+1 胜率 47.9%、均 -0.20%，随持有期恶化：T+2 44.9%、T+3 43.1%、T+5 40.9%。跌得越深越差（ch5≤-25：T+1 44.9%/-0.38%）。</li><li><strong>超跌股里唯一稳健的选股信号是「量能结构」：温和放量（量比 1~2 倍）才是止跌信号，缩量（≤0.5 倍）和爆量（≥3 倍）都是继续下跌。</strong> 量比 1.0~1.5 档 T+1 胜率 54.2%/+0.60%，1.5~2.0 档 56.0%/+0.82%；而 ≤0.5 档只有 39.5%/-1.26%，≥3 档 36.5%/-1.41%。这个单调关系在前后两段都成立。</li><li><strong>唯一能在日度层面为正的组合：极端暴跌日 + 超跌 + 温和放量 + 尾盘收红。</strong> 但只有 19 个交易日样本，且是「暴跌择时 × 超跌 × 收红」三者交互，无法拆出纯选股 alpha，属于<strong>低频战术机会</strong>而非战法。</li></ol>
+<p>一句话：<strong>超跌不是买点，超跌+放量+收红+大盘极端恐慌同时出现才是买点，而这种日子一年只有十几天。</strong></p>
+<h2>二、验证空间：这次搜了哪些方向</h2>
+<p>以「近 5 日跌幅≥15%」为起点池，构建了 20+ 个维度的特征，然后做单/双/三条件穷举（严格门槛：训练胜率≥55%、验证胜率≥52%、两段差≤10pp、验证样本≥30），并对所有通过项做归因审查。搜索维度：</p>
+<table><thead><tr><th>维度</th><th>特征</th></tr></thead><tbody><tr><td>跌幅深度</td><td>ch5、ch10、ch20、距 MA5/MA10/MA20</td></tr><tr><td>当日形态</td><td>T 日涨跌幅、开盘涨幅、收盘位置（0~1）、上下影线、振幅</td></tr><tr><td>量能</td><td>量比（当日量/前5日均量）、换手率、成交额</td></tr><tr><td>连续性</td><td>连阴天数、近 20 日是否涨停过</td></tr><tr><td>市值</td><td>流通市值</td></tr><tr><td>市场情绪</td><td>当日全市场上涨家数占比 mkt_up</td></tr></tbody></table>
+<h2>三、核心证据一：超跌本身无效，且越深越差</h2>
+<table><thead><tr><th>池</th><th>样本</th><th>覆盖天数</th><th>T+1 胜率/均</th><th>T+2 胜率/均</th><th>T+3 胜率/均</th><th>T+5 胜率/均</th></tr></thead><tbody><tr><td>超跌池 ch5≤-15</td><td>26495</td><td>180</td><td>47.9% / <span class="num-neg">-0.20%</span></td><td>44.9% / <span class="num-neg">-0.46%</span></td><td>43.1% / <span class="num-neg">-0.78%</span></td><td>40.9% / <span class="num-neg">-1.36%</span></td></tr><tr><td>深跌 ch5≤-25</td><td>2789</td><td>158</td><td>44.9% / <span class="num-neg">-0.38%</span></td><td>45.5% / <span class="num-neg">-0.22%</span></td><td>42.8% / <span class="num-neg">-0.54%</span></td><td>38.8% / <span class="num-neg">-1.50%</span></td></tr><tr><td>极深跌 ch5≤-30</td><td>840</td><td>117</td><td>46.2% / <span class="num-neg">-0.03%</span></td><td>47.7% / <span class="num-pos">+0.21%</span></td><td>44.5% / <span class="num-neg">-0.42%</span></td><td>41.5% / <span class="num-neg">-1.20%</span></td></tr></tbody></table>
+<p>同期全市场（180 交易日）：T+1 胜率约 45.3%、均 <span class="num-neg">-0.16%</span>。<strong>超跌池只是略高于全市场胜率，但平均收益为负，且持有越久越差——没有任何均值回复的迹象。</strong></p>
+<p>对照：日等权（把每个交易日当一票）后，超跌池 T+1 胜率只有 42.3%、日均 <span class="num-neg">-0.65%</span>——说明逐笔 47.9% 的胜率很大程度上是靠「暴跌日一大批股票一起反弹」把样本堆出来的，等权到日就掉下来了。</p>
+<h2>四、核心证据二：量比才是超跌股里真正的信号</h2>
+<p>在超跌池内部，按「量比」（当日成交量 / 前 5 日均量）分桶，T+1 表现呈完美倒 U：</p>
+<table><thead><tr><th>量比区间</th><th>样本</th><th>T+1 胜率</th><th>T+1 均收益</th></tr></thead><tbody><tr><td>0.0 ~ 0.5</td><td>1507</td><td>39.2%</td><td><span class="num-neg">-1.30%</span></td></tr><tr><td>0.5 ~ 0.8</td><td>9433</td><td>43.0%</td><td><span class="num-neg">-0.75%</span></td></tr><tr><td>0.8 ~ 1.0</td><td>6087</td><td>48.8%</td><td><span class="num-neg">-0.20%</span></td></tr><tr><td>1.0 ~ 1.5</td><td>7130</td><td>54.2%</td><td><span class="num-pos">+0.60%</span></td></tr><tr><td>1.5 ~ 2.0</td><td>1550</td><td>56.0%</td><td><span class="num-pos">+0.82%</span></td></tr><tr><td>2.0 ~ 3.0</td><td>500</td><td>47.0%</td><td><span class="num-neg">-0.21%</span></td></tr><tr><td>≥ 3.0</td><td>284</td><td>36.6%</td><td><span class="num-neg">-1.39%</span></td></tr></tbody></table>
+<p><strong>读法：</strong></p>
+<ul><li><strong>缩量（≤0.5 倍）是最差的</strong>——没人接盘，T+1 只有 39.5%/-1.26%，这是「阴跌未止」的典型形态；</li><li><strong>温和放量（1.0~2.0 倍）最好</strong>——说明有资金在低位承接，T+1 胜率 54%~56%；</li><li><strong>爆量（≥3 倍）反而差</strong>——多半是恐慌性抛售或一字跌停撬板，T+1 只有 36.5%/-1.41%。</li></ul>
+<p>这个「量比 1~2 倍最优」在前后两段都成立（前段 T+1 <span class="num-pos">+0.62%</span>、后段 <span class="num-pos">+0.64%</span>），是本次唯一经得起分段检验的选股因子。</p>
+<h2>五、核心证据三：所谓 60%+ 的组合，全是暴跌日的 beta</h2>
+<p>初筛时出现过一批「胜率 77%~95%」的规则，典型形如 <code>量比≥1.5 &amp; mkt_up≤10</code>（全窗口 81%、日均 <span class="num-pos">+2.57%</span>）。归因一眼戳破：</p>
+<table><thead><tr><th>检查项</th><th>结果</th></tr></thead><tbody><tr><td>覆盖独立交易日</td><td><strong>只有 8 天</strong>（mkt_up≤10 的极端暴跌日）</td></tr><tr><td>逐日胜率</td><td>2026-03-23=98%、2026-11-20=92%、<strong>2026-07-17=10.8%</strong>…… 波动极大</td></tr><tr><td>那 8 天全市场表现</td><td>T+1 全市场 49.3%、超跌池 54.2%（本来就普涨）</td></tr></tbody></table>
+<p>也就是说，<code>mkt_up≤10</code> 一挂上，就等于「只在全市场 90% 股票下跌的那天买」，而那种日子的次日往往是全线反弹——<strong>赚的是大盘择时的钱，跟选股、跟超跌都没有关系。</strong> 8 天里只要少算 2026-11-20 一天，收益立刻塌掉。这种规则无法实盘（一年就这么几天、且事前无法确认当天是不是最低点）。</p>
+<p>市场宽度 mkt_up 分桶也印证了这点——收益与 mkt_up 极度非线性，最极端的一档（≤10）异常高，其余各档没有单调性：</p>
+<table><thead><tr><th>mkt_up 区间</th><th>样本</th><th>覆盖天数</th><th>T+1 胜率</th><th>T+1 均</th><th>日等权均</th></tr></thead><tbody><tr><td>0 ~ 10</td><td>4385</td><td>8</td><td>66.8%</td><td><span class="num-pos">+1.14%</span></td><td><span class="num-pos">+0.93%</span></td></tr><tr><td>10 ~ 20</td><td>4845</td><td>25</td><td>47.7%</td><td><span class="num-neg">-0.68%</span></td><td><span class="num-neg">-0.56%</span></td></tr><tr><td>20 ~ 30</td><td>4959</td><td>28</td><td>43.8%</td><td><span class="num-neg">-0.38%</span></td><td><span class="num-neg">-0.80%</span></td></tr><tr><td>30 ~ 50</td><td>5003</td><td>39</td><td>54.0%</td><td><span class="num-pos">+0.70%</span></td><td><span class="num-neg">-0.37%</span></td></tr><tr><td>50 ~ 70</td><td>3919</td><td>42</td><td>28.2%</td><td><span class="num-neg">-1.82%</span></td><td><span class="num-neg">-1.37%</span></td></tr><tr><td>≥ 70</td><td>3384</td><td>38</td><td>43.3%</td><td><span class="num-neg">-0.41%</span></td><td><span class="num-neg">-0.44%</span></td></tr></tbody></table>
+<p>注意 <code>mkt_up 50~70</code> 那一档 T+1 只有 28.2%——<strong>市场「温和上涨」的日子买超跌股反而是最惨的</strong>（普涨时资金都去追强势股，没人理会超跌股）。</p>
+<h2>六、唯一接近可用的组合：暴跌日反转型</h2>
+<p>把上面两个真信号（超跌、温和放量）叠上「尾盘收红」（T 日收盘价高于昨收，说明日内资金已回流），只在极端暴跌日（mkt_up≤20）触发：</p>
+<table><thead><tr><th>组合</th><th>样本</th><th>天数</th><th>T+1 胜率/均</th><th>T+2 胜率/均</th><th>T+2 日等权均</th></tr></thead><tbody><tr><td>暴跌日 + 超跌池全体</td><td>9230</td><td>33</td><td>56.8% / <span class="num-pos">+0.18%</span></td><td>53.2% / <span class="num-pos">+1.11%</span></td><td><span class="num-neg">-0.49%</span></td></tr><tr><td>暴跌日 + 超跌 + 放量1~3 + 收红</td><td>78</td><td>19</td><td>51.3% / <span class="num-pos">+1.67%</span></td><td>57.3% / <span class="num-pos">+3.31%</span></td><td><span class="num-pos">+1.93%</span></td></tr><tr><td>…再 + 收盘位≥0.6</td><td>32</td><td>12</td><td>62.5% / <span class="num-pos">+3.03%</span></td><td>75.9% / <span class="num-pos">+6.04%</span></td><td><span class="num-pos">+4.10%</span></td></tr><tr><td>…再要求 T 日收红≥3%</td><td>31</td><td>10</td><td>67.7% / <span class="num-pos">+4.04%</span></td><td>71.4% / <span class="num-pos">+6.36%</span></td><td><span class="num-pos">+6.12%</span></td></tr></tbody></table>
+<p><strong>归因：为什么必须是「超跌 + 收红」同时满足？</strong> 同一批暴跌日里做拆分（T+1 口径）：</p>
+<table><thead><tr><th>子集（暴跌日内）</th><th>样本</th><th>T+1 胜率</th><th>T+1 均</th></tr></thead><tbody><tr><td>全市场</td><td>173056</td><td>49.3%</td><td><span class="num-neg">-0.10%</span></td></tr><tr><td>超跌池</td><td>8637</td><td>54.2%</td><td><span class="num-neg">-0.07%</span></td></tr><tr><td>尾盘收红</td><td>24593</td><td>44.3%</td><td><span class="num-neg">-0.24%</span></td></tr><tr><td>收红+放量</td><td>15390</td><td>45.2%</td><td><span class="num-neg">-0.18%</span></td></tr><tr><td>超跌+收红</td><td>234</td><td>41.9%</td><td><span class="num-neg">-0.27%</span></td></tr><tr><td>超跌+收红+放量(P3)</td><td>73</td><td>50.7%</td><td><span class="num-pos">+1.22%</span></td></tr></tbody></table>
+<p>读法：<strong>单看「超跌」在暴跌日买入毫无优势（<span class="num-neg">-0.07%</span>），单看「尾盘收红」也是负的（<span class="num-neg">-0.24%</span>）；只有两者同时满足才转正（<span class="num-pos">+1.22%</span>）。</strong> 这是一个真实的交互项，不是单因子——说明「跌得深 + 当天尾盘已被资金拉红」才是「恐慌盘出清、主力回补」的标志形态。</p>
+<p><strong>但是必须泼冷水：</strong></p>
+<ul><li>全窗口只有 <strong>19 个交易日</strong>会触发，平均每天 4 只，属于<strong>低频事件</strong>；</li><li>若把「收红」提高到 ≥3%（panic_rev3），T+1 胜率 67.7%/+4.04%、T+2 71.4%/+6.36% 看着很美，但<strong>只有 10 个交易日、31 笔</strong>，其中 2026-11-20 一天就 9 笔 +12.21%、2026-07-17 一天 +19.62%——<strong>收益高度集中在两三天</strong>，去掉后大打折扣。</li></ul>
+<p>panic_rev3 逐日明细（暴露集中度问题）：</p>
+<table><thead><tr><th>日期</th><th>笔数</th><th>T+2 均收益</th><th>T+2 胜率</th></tr></thead><tbody><tr><td>2026-05-14</td><td>1</td><td><span class="num-pos">+5.11%</span></td><td>100%</td></tr><tr><td>2026-06-26</td><td>2</td><td><span class="num-pos">+14.99%</span></td><td>100%</td></tr><tr><td>2026-07-07</td><td>4</td><td><span class="num-neg">-0.85%</span></td><td>50%</td></tr><tr><td>2026-07-17</td><td>1</td><td><span class="num-pos">+19.62%</span></td><td>100%</td></tr><tr><td>2026-07-24</td><td>2</td><td><span class="num-pos">+9.09%</span></td><td>100%</td></tr><tr><td>2026-10-15</td><td>1</td><td><span class="num-pos">+4.98%</span></td><td>100%</td></tr><tr><td>2026-10-30</td><td>3</td><td><span class="num-neg">-7.04%</span></td><td>0%</td></tr><tr><td>2026-11-06</td><td>1</td><td><span class="num-neg">-0.85%</span></td><td>0%</td></tr><tr><td>2026-11-19</td><td>4</td><td><span class="num-pos">+3.91%</span></td><td>50%</td></tr><tr><td>2026-11-20</td><td>9</td><td><span class="num-pos">+12.21%</span></td><td>100%</td></tr></tbody></table>
+<h2>七、失败清单（这些都不是战法）</h2>
+<table><thead><tr><th>尝试的方向</th><th>结果</th><th>结论</th></tr></thead><tbody><tr><td>越跌越买 / 跌幅越深越好</td><td>ch5≤-25 T+1 44.9%，ch5≤-30 46.2%</td><td>深跌不反弹，无效</td></tr><tr><td>缩量止跌（地量见底）</td><td>量比≤0.5 T+1 39.5%/<span class="num-neg">-1.26%</span></td><td>地量是继续跌，不是底</td></tr><tr><td>抢 T 日跌停反弹</td><td>T+1 50.3%但盘中 <span class="num-neg">-0.29%</span>，去重后转负</td><td>靠妖股刷样本，不可复制</td></tr><tr><td>强势股回调（近20日涨停过 + 超跌）</td><td>T+1 45.3%/<span class="num-neg">-0.38%</span>，加收红反而 35.3%</td><td>追高回撤接刀，无效</td></tr><tr><td>多重共振（缩量+长下影+高收盘位）</td><td>T+1 29.7%~33.5%</td><td>叠加太多反向因子，更差</td></tr><tr><td>任何要求「mkt_up≤10」的组合</td><td>77%~95% 胜率</td><td>8 天 beta，作废</td></tr></tbody></table>
+<h2>八、如果一定要用超跌做点什么——可执行的建议</h2>
+<ol><li><strong>不要把超跌当买入理由。</strong> 超跌是「进入观察池」的条件，不是「可以买」的条件。</li><li><strong>超跌 + 量比 1~2 倍温和放量 + 尾盘收红</strong>：这是超跌股里唯一稳健的选股雏形（T+1 约 54~56%），可作为观察信号，但单独用日等权仍为负，最好叠加大盘情绪滤网。</li><li><strong>真正的机会在「极端暴跌日尾声」</strong>：当全市场上涨家数占比跌破 20% 的那天收盘，扫「跌幅≥15% + 量比 1~3 倍 + 尾盘收红」的超跌股，次日到第 3 日了结。这是唯一日等权为正的用法（T+2 日等权 +1.93%），但一年只有十几天，且必须接受样本少、方差大的现实。</li><li><strong>顺带一条反直觉但可靠的规则</strong>：市场温和上涨（mkt_up 50~70）时，<strong>绝对不要买超跌股</strong>（T+1 仅 28.2%）——普涨日资金全在强势股里，买超跌等于站错队。</li></ol>
+<hr/>
+<h3>附：口径与可复现性</h3>
+<ul><li>超跌起点池：<code>ch5 = close[T]/close[T-5]-1 ≤ -15%</code>，剔除上市不足 25 根 K 线的股票。</li><li>量比 = <code>vol[T] / mean(vol[T-5:T])</code>；收盘位置 = <code>(close-low)/(high-low)</code>；市场宽度 mkt_up = 当日全市场上涨家数 / 有交易家数 ×100。</li><li>日等权 = 先对每个交易日内的股票取平均，再对交易日取平均（消除「暴跌日样本多」的加权偏差）。</li><li>数据源：同花顺年度日 K（<code>d.10jqka.com.cn/v6/line/hs_{code}/01/2026.js</code>），收盘后快照，窗口至 2026-11-23。</li><li>复现：<code>cd C:/dsh-workspace/stock_verify &amp;&amp; /d/Python/Python314/python s46_canonical_final.py</code>（产出 <code>data/report_data.json</code>）与 <code>s48_attrib.py</code>（产出 <code>data/report_attrib.json</code>）。</li></ul></div></body></html>

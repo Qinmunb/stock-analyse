@@ -15,6 +15,12 @@ export default function BriefPage() {
   const { rawNews, analysis, loading: newsLoading, analyzing, fetchAndAnalyze } = useNewsData();
   const { items: watchItems } = useMyWatch();
   const [printed, setPrinted] = useState(false);
+  // 日期放到挂载后再算：SSR 预渲染发生在构建/请求时刻，直接 new Date() 会把那天
+  // 的日期焊进 HTML，客户端水合时若是新的一天就文本不符 → React #418。
+  const [today, setToday] = useState<string>("");
+  useEffect(() => {
+    setToday(new Date().toLocaleDateString("zh-CN"));
+  }, []);
 
   useEffect(() => {
     if (!printed) return;
@@ -35,7 +41,7 @@ export default function BriefPage() {
     <div className="page-wrap brief-page">
       <section className="page-head brief-head">
         <div>
-          <div className="kicker">Morning Brief · 盘前作战简报</div>
+          <div className="kicker">Morning Brief · 盘前简报</div>
           <h1>
             开盘前，<em>一页看完</em>。
           </h1>
@@ -70,8 +76,8 @@ export default function BriefPage() {
       <section className="brief-sheet">
         <header className="brief-sheet-head">
           <div>
-            <div className="brief-brand">盘前 · PRE-MARKET DESK</div>
-            <div className="brief-date">{new Date().toLocaleDateString("zh-CN")}</div>
+            <div className="brief-brand">覃花顺 · PRE-MARKET DESK</div>
+            <div className="brief-date">{today || "—"}</div>
           </div>
           <div className={`brief-stance ${brief.stance.includes("多") ? "up" : brief.stance.includes("空") ? "down" : "flat"}`}>
             {brief.stance}

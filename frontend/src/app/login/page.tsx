@@ -155,14 +155,14 @@ export default function AuthPage() {
       <aside className="auth-brand">
         <div className="auth-brand-inner">
           <div className="auth-logo">
-            盘前<em>.</em>
-            <small>Pre-Market Terminal</small>
+            覃花顺<em>.</em>
+            <small>THS Terminal</small>
           </div>
 
           <h1 className="auth-headline">
-            A 股盘前
+            A 股行情
             <br />
-            决策工作台
+            研判与自选
           </h1>
 
           <p className="auth-lede">
@@ -173,7 +173,7 @@ export default function AuthPage() {
 
           <ul className="auth-feats">
             <li>
-              <b>盘前新闻聚合</b>
+              <b>新闻聚合</b>
               <span>一键抓取财经新闻，经大模型综合分析给出当日观察重点</span>
             </li>
             <li>
@@ -202,7 +202,7 @@ export default function AuthPage() {
             <p>
               {mode === "login"
                 ? "请使用账号进入工作台。"
-                : "创建一个账号，开始使用盘前工作台。"}
+                : "创建一个账号，开始使用覃花顺。"}
             </p>
           </div>
 

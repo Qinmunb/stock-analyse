@@ -1,0 +1,87 @@
+.screen-page .screen-freshness {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 12px 0;
+  color: var(--ink-dim);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.screen-page .screen-freshness > span:first-child { flex-basis: 100%; }
+.screen-page .screen-stale { margin-top: 12px; }
+.screen-pick-cards { display: none; }
+.screen-page .ai-history-section { min-width: 0; margin-top: 16px; }
+.screen-page .ai-history-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.screen-page .ai-history {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 150px;
+  grid-template-rows: auto;
+  gap: 10px;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  padding: 0 0 10px;
+  margin-top: 10px;
+}
+.screen-page .ai-history li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r);
+  background: var(--panel);
+  scroll-snap-align: start;
+  white-space: nowrap;
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+.screen-page .ai-history li b { font-size: 23px; color: var(--gold); }
+.screen-page .ai-acc { flex-wrap: wrap; }
+.screen-page .ai-acc b { white-space: nowrap; }
+
+@media (max-width: 700px) {
+  .screen-page .screen-pick-table { display: none; }
+  .screen-page .screen-pick-cards { display: grid; gap: 10px; padding: 10px 12px 16px; }
+  .screen-page .screen-pick-card {
+    min-width: 0;
+    padding: 12px;
+    background: var(--panel);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--r);
+  }
+  .screen-page .screen-pick-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 40px;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .screen-page .screen-pick-identity { min-width: 0; display: grid; gap: 3px; }
+  .screen-page .screen-pick-identity b { font-size: 16px; overflow-wrap: anywhere; }
+  .screen-page .screen-pick-identity small { font-size: 12px; color: var(--ink-faint); }
+  .screen-page .screen-pick-quote { display: grid; gap: 3px; text-align: right; font-variant-numeric: tabular-nums; }
+  .screen-page .screen-pick-quote b { font-size: 18px; white-space: nowrap; }
+  .screen-page .screen-pick-quote span { font-size: 14px; }
+  .screen-page .screen-pick-heading .wab { width: 40px; height: 40px; margin: 0; }
+  .screen-page .screen-pick-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 12px; }
+  .screen-page .screen-pick-facts > div { min-width: 0; }
+  .screen-page .screen-pick-facts dt { font-size: 12px; color: var(--ink-faint); }
+  .screen-page .screen-pick-facts dd { margin: 4px 0 0; font-size: 14px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .screen-page .ai-pick { grid-template-columns: 20px minmax(0, 1fr); gap: 6px 8px; padding: 12px; }
+  .screen-page .ai-pick-main b { flex-wrap: wrap; gap: 3px 8px; }
+  .screen-page .ai-pick-side { grid-column: 2; align-items: flex-start; overflow-wrap: anywhere; }
+  .screen-page .ai-conf { grid-column: 2; }
+  .screen-page .ai-picks-bar > button { min-width: 0; max-width: 100%; white-space: normal; }
+  .screen-page .ai-acc { gap: 4px 10px; }
+}

@@ -9,7 +9,7 @@ import { fetchStockQuotes } from "@/lib/stock-quote";
 
 export const dynamic = "force-dynamic";
 
-/** 单次最多同步多少只。三套口径的并集一般几十只，留足余量即可。 */
+/** 单次最多同步多少只。四套口径的并集一般几十只，留足余量即可。 */
 const MAX_CODES = 300;
 
 export async function GET(request: NextRequest) {

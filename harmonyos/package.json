@@ -1,0 +1,26 @@
+{
+  "name": "stock-terminal-harmony",
+  "version": "1.9.1",
+  "private": true,
+  "scripts": {
+    "prepareSources": "node tools/sync.cjs",
+    "bundle": "npm run prepareSources && react-native bundle-harmony --entry-file index.js --dev false --js-engine hermes --bundle-output harmony/entry/src/main/resources/rawfile/hermes_bundle.hbc --assets-dest harmony/entry/src/main/resources/rawfile/assets",
+    "doctor": "node tools/doctor.cjs",
+    "build:hap": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-hap.ps1"
+  },
+  "dependencies": {
+    "@react-native-oh/react-native-harmony": "0.82.37",
+    "react": "19.1.1",
+    "react-native": "0.82.1"
+  },
+  "devDependencies": {
+    "@react-native-oh/react-native-harmony-cli": "0.82.37",
+    "@react-native-community/cli": "20.0.2",
+    "@react-native/metro-config": "0.82.1",
+    "@react-native/babel-preset": "0.82.1",
+    "@babel/core": "^7.25.2"
+  },
+  "engines": {
+    "node": ">=22.11.0"
+  }
+}

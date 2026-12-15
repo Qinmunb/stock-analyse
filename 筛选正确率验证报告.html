@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>涨停回调选股策略 · 次日正确率验证报告</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1a202c;--dim:#6b7280;--line:#e2e8f0;--accent:#2b6cb0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:32px 24px 80px}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.5px}
+.sub{color:var(--dim);font-size:14px;margin-bottom:26px}
+h2{font-size:21px;margin:44px 0 6px;padding-bottom:8px;border-bottom:2px solid var(--accent);display:inline-block}
+h3{font-size:16px;margin:26px 0 8px;color:#2d3748}
+p{margin:10px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin:16px 0;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:18px 0}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.kpi b{display:block;font-size:26px;line-height:1.2;font-family:ui-monospace,Consolas,monospace}
+.kpi span{color:var(--dim);font-size:12.5px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;margin:12px 0;background:var(--card)}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{background:#edf2f7;font-weight:600;font-size:12.5px;color:#4a5568;position:sticky;top:0}
+td.n{text-align:right;font-family:ui-monospace,Consolas,monospace;white-space:nowrap}
+tr.grp td{background:#f7fafc;font-weight:600;color:#2b6cb0;padding-top:12px}
+td.ind{padding-left:26px;color:#4a5568}
+tr.good td:first-child{color:#1a7f4b}
+tr.bad td:first-child{color:#c53030}
+td.hot{background:#fff5f5}
+.bw{display:inline-block;width:120px;height:9px;background:#e2e8f0;border-radius:5px;vertical-align:middle;margin-right:7px;overflow:hidden}
+.bar{display:block;height:9px;border-radius:5px}
+.v{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#4a5568}
+.note{background:#fffbea;border-left:4px solid #d69e2e;padding:12px 16px;border-radius:6px;margin:14px 0;font-size:13.5px}
+.bad-note{background:#fff5f5;border-left:4px solid #c53030;padding:12px 16px;border-radius:6px;margin:14px 0;font-size:13.5px}
+.good-note{background:#f0fff4;border-left:4px solid #1a7f4b;padding:12px 16px;border-radius:6px;margin:14px 0;font-size:13.5px}
+code{background:#edf2f7;padding:1px 5px;border-radius:4px;font-size:12.5px;font-family:ui-monospace,Consolas,monospace}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+ul,ol{margin:8px 0 8px 22px;padding:0}
+li{margin:5px 0}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11.5px;font-weight:600;margin-left:6px;vertical-align:1px}
+.tag.ok{background:#c6f6d5;color:#1a7f4b}
+.tag.no{background:#fed7d7;color:#c53030}
+.tag.mid{background:#fefcbf;color:#975a16}
+hr{border:0;border-top:1px solid var(--line);margin:30px 0}
+</style></head><body><div class="wrap">
+
+<h1>涨停回调选股策略 · 次日正确率验证报告</h1>
+<div class="sub">数据区间 2026-09-01 ~ 2026-11-17（50 个交易日，12835 条候选样本）
+· 生成时间 2026-11-18 · 数据源：东财涨停池 + 同花顺日K/板块指数 + 新浪行情</div>
+
+<div class="bad-note">
+<b>一句话结论：三套筛选条件全部为负贡献。</b>
+线上自带口径（T日收盘买 → T+1收盘卖，涨=对）下，方案一 40.5%、方案二 39.3%、方案三 35.4%，
+<b>全部低于"什么都不筛、买入同期所有涨停过股票"的 42.4%</b>，更低于同期全A等权上涨占比 41.7%。
+方案池的胜率本质上是大盘 beta 的映射（相关系数 0.34~0.77），选股本身没有创造超额。
+唯一稳定有效的方向是把"距涨停天数"从 T-1~T-4 收紧到 <b>T-0 当日涨停（52.2%，全窗口唯一显著为正，p=0.014）</b>。
+</div>
+
+<div class="kpi">
+<div><span>样本交易日</span><b>50</b></div>
+<div><span>候选样本（五日内涨停股）</span><b>12,835</b></div>
+<div><span>同期全A等权 T+1 均收益</span><b style="color:#c53030">-0.34%</b></div>
+<div><span>同期全A上涨家数占比</span><b>41.7%</b></div>
+<div><span>最好的池子（方案一）胜率</span><b style="color:#c53030">40.5%</b></div>
+<div><span>唯一显著正因子 T-0</span><b style="color:#1a7f4b">52.2%</b></div>
+</div>
+
+<h2>一、验证方法与口径对齐</h2>
+<p>线上项目（<code>backend/services/watchlist_service.py</code>）没有历史快照留存机制，磁盘上只有最近一份
+<code>.stock_news_watchlist.json</code>。因此本次验证采用<b>逐日复现</b>：按代码里的判定逻辑，用公开行情数据重建
+2026-09-01 ~ 2026-11-17 每个交易日的三套池子，再取 T+1 涨跌统计正确率。</p>
+
+<div class="card">
+<h3>三套条件的精确口径（与代码逐行对齐）</h3>
+<table>
+<tr><th style="width:110px">方案</th><th>条件</th><th style="width:150px">代码位置</th></tr>
+<tr><td><b>方案一</b><br>picks<br>三条件</td><td>
+A 五日内涨停过（<code>LIMIT_UP_LOOKBACK=5</code>，东财涨停池）<br>
+B <code>change_3d ≥ -10.0</code>：<code>(close[T]/close[T-3]-1)*100</code><br>
+C 所属同花顺行业板块 <code>above_ma10</code>：板块指数最近 3 个交易日收盘都 ≥ 各自当日 MA10
+</td><td class="mono">_build_picks<br>:1351-1418</td></tr>
+<tr><td><b>方案二</b><br>picks_ma5<br>四条件</td><td>
+A + B 同上<br>
+C2 <code>ma5_hold_3d is True</code>：最近 3 个交易日收盘都 ≥ 各自当日 MA5<br>
+D 现价 ≤ 20 元（<code>PRICE_CAP</code>）
+</td><td class="mono">_build_picks_ma5<br>:1420-1469</td></tr>
+<tr><td><b>方案三</b><br>picks_week<br>六条件</td><td>
+① 五日内涨停过<br>
+②③ <code>-15.0 ≤ change_5d ≤ 30.0</code>（<code>(close[T]/close[T-6]-1)*100</code>）<br>
+④ 板块 above_ma10<br>
+⑤ 现价 &lt; 15 元（严格小于）<br>
+⑥ 当日成交额 &gt; 5 亿
+</td><td class="mono">_build_picks_week<br>:1471-1540</td></tr>
+</table>
+<p><b>正确率口径</b>（对齐 <code>ai_pick_service.py:355-395 _validate_pending</code>）：
+<code>correct = next_close_pct &gt; 0</code>，<b>平盘与下跌都算错</b>，只在"恰好下一个交易日"验证，停牌不计入分母。</p>
+<p><b>主指标</b>：T日收盘买入 → T+1收盘卖出的收盘涨跌幅（即 <code>r1 = close[T+1]/close[T]-1</code>）。
+另给两种实盘口径作对照：T+1 开盘买 → T+1 收盘卖、T+1 开盘买 → T+2 收盘卖。</p>
+</div>
+
+<div class="card">
+<h3>复现结果与线上真实快照的对账（证明口径可信）</h3>
+<p>用 2026-11-16 的真实快照 <code>C:/Users/dell/.stock_news_watchlist.json</code> 逐票核对：</p>
+<table>
+<tr><th>池</th><th>线上实际</th><th>我的复现</th><th>交集</th><th>差异说明</th></tr>
+<tr><td>方案一 picks</td><td class="n">4</td><td class="n">13</td><td class="n" style="color:#1a7f4b">4 / 4（100%）</td>
+<td>多出的 9 只中 7 只正是线上的 <code>picks_live_broken</code>（盘中板块破位被二次剔除），另 2 只是板块指数缺失导致</td></tr>
+<tr><td>方案二 picks_ma5</td><td class="n">32</td><td class="n">31</td><td class="n" style="color:#1a7f4b">31（96.9%）</td>
+<td>漏 1 只 000635，因该股 11-13 起停牌、行情源无数据</td></tr>
+<tr><td>方案三 picks_week</td><td class="n">5</td><td class="n">7</td><td class="n" style="color:#1a7f4b">4 / 5</td>
+<td>漏 002905（板块实时破位），多 2 只（板块数据更全）</td></tr>
+</table>
+<p class="note">线上当天 <code>boards_scanned=74</code>（90 个板块只成功 74 个），缺失板块的股票直接不入选；
+复现时 90 个板块全部拿到且含 11-18 当日，所以复现结果略宽。这是复现"更严格执行条件"，不是逻辑错误。</p>
+</div>
+
+<h2>二、主结果：三套条件池的次日正确率</h2>
+<p>统计口径：T日收盘买入 · T+1收盘卖（与线上验证逻辑完全一致）。对照组"涨停股全体"= 同期所有满足
+"五日内涨停过"的股票，即<b>什么都不筛</b>的结果。</p>
+<table>
+<tr><th>池</th><th class="n">样本数</th><th class="n">次日上涨占比<br>（正确率）</th><th class="n">平均涨跌幅</th>
+<th class="n">中位数</th><th class="n">二项检验 p</th></tr>
+<tr><td>基准1 · 五日内涨停股全体</td><td class="n">12835</td><td class="n" style="color:#b7791f;font-weight:600">42.4%</td><td class="n" style="color:#c53030">-0.38%</td><td class="n">-0.82%</td><td class="n">&lt;0.001</td></tr>
+<tr><td>方案一 · 三条件</td><td class="n">3953</td><td class="n" style="color:#c53030;font-weight:600">40.5%</td><td class="n" style="color:#c53030">-0.49%</td><td class="n">-0.99%</td><td class="n">&lt;0.001</td></tr>
+<tr><td>方案二 · 四条件</td><td class="n">3549</td><td class="n" style="color:#c53030;font-weight:600">39.3%</td><td class="n" style="color:#c53030">-0.60%</td><td class="n">-1.15%</td><td class="n">&lt;0.001</td></tr>
+<tr><td>方案三 · 六条件</td><td class="n">909</td><td class="n" style="color:#c53030;font-weight:600">35.4%</td><td class="n" style="color:#c53030">-1.07%</td><td class="n">-1.71%</td><td class="n">&lt;0.001</td></tr>
+</table>
+<div class="bad-note">
+<b>三个方案全部跑输"不筛选"。</b>方案一 40.5% &lt; 42.4%，方案二 39.3%，方案三 35.4%。
+<b>条件加得越多，正确率越低</b>（42.4% → 40.5% → 39.3% → 35.4%），说明每一个附加条件都在做负向选择。
+</div>
+
+<h3>换执行口径：结论会不会变？</h3>
+<table>
+<tr><th>池</th><th class="n">n</th><th class="n">次日开盘买·当日收盘卖 胜率</th><th class="n">平均</th></tr>
+<tr><td>基准1 · 五日内涨停股全体</td><td class="n">12835</td><td class="n" style="color:#b7791f;font-weight:600">44.2%</td><td class="n">-0.06%</td></tr>
+<tr><td>方案一 · 三条件</td><td class="n">3953</td><td class="n" style="color:#c53030;font-weight:600">39.8%</td><td class="n">-0.41%</td></tr>
+<tr><td>方案二 · 四条件</td><td class="n">3549</td><td class="n" style="color:#b7791f;font-weight:600">42.1%</td><td class="n">-0.18%</td></tr>
+<tr><td>方案三 · 六条件</td><td class="n">909</td><td class="n" style="color:#c53030;font-weight:600">40.3%</td><td class="n">-0.28%</td></tr>
+</table>
+<table>
+<tr><th>池</th><th class="n">n</th><th class="n">次日开盘买·次日+1收盘卖 胜率</th><th class="n">平均</th></tr>
+<tr><td>基准1 · 五日内涨停股全体</td><td class="n">12640</td><td class="n" style="color:#b7791f;font-weight:600">42.1%</td><td class="n">-0.66%</td></tr>
+<tr><td>方案一 · 三条件</td><td class="n">3947</td><td class="n" style="color:#c53030;font-weight:600">37.2%</td><td class="n">-1.27%</td></tr>
+<tr><td>方案二 · 四条件</td><td class="n">3525</td><td class="n" style="color:#c53030;font-weight:600">39.2%</td><td class="n">-1.01%</td></tr>
+<tr><td>方案三 · 六条件</td><td class="n">907</td><td class="n" style="color:#c53030;font-weight:600">36.8%</td><td class="n">-1.19%</td></tr>
+</table>
+<p class="note"><b>口径会翻转局部结论，但不改变方向。</b>换成"次日开盘买"后方案二从 39.3% 升到 42.1%、
+方案三从 35.4% 升到 40.3%，原因是涨停股次日普遍低开（缺口均值 方案三 -0.78%、方案二 -0.40%），
+收盘口径把这个低开吃掉了。但即使换口径，三池仍然都不如"不筛"的 44.2%。</p>
+
+<h3>拆解：亏损发生在隔夜还是盘中？</h3>
+<table>
+<tr><th>池</th><th class="n">n</th><th class="n">隔夜缺口<br>(T收→T+1开)</th><th class="n">缺口<br>胜率</th>
+<th class="n">盘中<br>(T+1开→T+1收)</th><th class="n">盘中<br>胜率</th></tr>
+<tr><td>涨停股全体</td><td class="n">12835</td><td class="n" style="color:#c53030">-0.29%</td><td class="n" style="color:#c53030">36.4%</td><td class="n" style="color:#c53030">-0.06%</td><td class="n" style="color:#b7791f">44.2%</td></tr>
+<tr><td>方案一 三条件</td><td class="n">3953</td><td class="n" style="color:#c53030">-0.06%</td><td class="n" style="color:#c53030">39.9%</td><td class="n" style="color:#c53030">-0.41%</td><td class="n" style="color:#c53030">39.8%</td></tr>
+<tr><td>方案二 四条件</td><td class="n">3549</td><td class="n" style="color:#c53030">-0.40%</td><td class="n" style="color:#c53030">32.1%</td><td class="n" style="color:#c53030">-0.18%</td><td class="n" style="color:#b7791f">42.1%</td></tr>
+<tr><td>方案三 六条件</td><td class="n">909</td><td class="n" style="color:#c53030">-0.78%</td><td class="n" style="color:#c53030">29.9%</td><td class="n" style="color:#c53030">-0.28%</td><td class="n" style="color:#c53030">40.3%</td></tr>
+<tr><td>T-0 当日涨停</td><td class="n">3131</td><td class="n" style="color:#1a7f4b">+1.65%</td><td class="n" style="color:#1a7f4b">56.7%</td><td class="n" style="color:#c53030">-0.49%</td><td class="n" style="color:#c53030">41.1%</td></tr>
+</table>
+<div class="bad-note">
+<b>方案的亏损几乎全部来自隔夜缺口。</b>方案三缺口 -0.78%（胜率 29.9%）、方案二 -0.40%（32.1%），
+而盘中只有 -0.28% / -0.18%。<b>而 T-0 当日涨停股恰恰相反：缺口 +1.65%、胜率 56.7%</b>——
+真正能吃到的钱在"涨停当天尾盘买入、次日开盘卖出"这一段，而不是隔日追买。
+</div>
+
+<h2>三、逐条件边际贡献：哪个条件在拖后腿</h2>
+<p>把"五日内涨停股全体"按每个条件拆成"保留组"和"被剔除组"，对比 T+1 表现。若某条件有效，
+保留组应显著优于被剔除组。</p>
+<table>
+<tr><th>分层</th><th class="n">n</th><th class="n">上涨占比</th><th class="n">平均涨跌</th><th class="n">中位数</th></tr>
+<tr><td>L0 五日内涨停股全体</td><td class="n">12835</td><td class="n" style="color:#b7791f;font-weight:600">42.4%</td><td class="n" style="color:#c53030">-0.38%</td><td class="n">-0.82%</td></tr>
+<tr><td>L1 3日回调 ≥ -10%（条件B保留）</td><td class="n">11893</td><td class="n" style="color:#b7791f;font-weight:600">42.8%</td><td class="n" style="color:#c53030">-0.29%</td><td class="n">-0.77%</td></tr>
+<tr><td>L1x 3日回调 &lt; -10%（条件B剔除）</td><td class="n">942</td><td class="n" style="color:#c53030;font-weight:600">36.4%</td><td class="n" style="color:#c53030">-1.47%</td><td class="n">-1.69%</td></tr>
+<tr><td>L1+L2 板块在MA10上方（方案一）</td><td class="n">3953</td><td class="n" style="color:#c53030;font-weight:600">40.5%</td><td class="n" style="color:#c53030">-0.49%</td><td class="n">-0.99%</td></tr>
+<tr><td>L2x 板块破MA10（条件C剔除）</td><td class="n">6747</td><td class="n" style="color:#b7791f;font-weight:600">44.1%</td><td class="n" style="color:#c53030">-0.18%</td><td class="n">-0.66%</td></tr>
+<tr><td>L2u 板块数据缺失</td><td class="n">1193</td><td class="n" style="color:#b7791f;font-weight:600">43.4%</td><td class="n" style="color:#c53030">-0.23%</td><td class="n">-0.71%</td></tr>
+<tr><td>L1+L3 近3日不破5日线</td><td class="n">5655</td><td class="n" style="color:#c53030;font-weight:600">41.0%</td><td class="n" style="color:#c53030">-0.50%</td><td class="n">-0.99%</td></tr>
+<tr><td>L3x 近3日破5日线（条件C2剔除）</td><td class="n">6238</td><td class="n" style="color:#b7791f;font-weight:600">44.5%</td><td class="n" style="color:#c53030">-0.10%</td><td class="n">-0.60%</td></tr>
+<tr><td>L4 现价 ≤ 20元</td><td class="n">8491</td><td class="n" style="color:#c53030;font-weight:600">41.1%</td><td class="n" style="color:#c53030">-0.43%</td><td class="n">-0.88%</td></tr>
+<tr><td>L4x 现价 &gt; 20元（条件D剔除）</td><td class="n">4344</td><td class="n" style="color:#b7791f;font-weight:600">44.8%</td><td class="n" style="color:#c53030">-0.28%</td><td class="n">-0.71%</td></tr>
+<tr><td>L5 5日涨幅 ∈[-15,30]</td><td class="n">11955</td><td class="n" style="color:#c53030;font-weight:600">41.8%</td><td class="n" style="color:#c53030">-0.42%</td><td class="n">-0.85%</td></tr>
+<tr><td>L5x 5日涨幅 &gt; 30%（条件②③剔除）</td><td class="n">767</td><td class="n" style="color:#b7791f;font-weight:600">49.9%</td><td class="n" style="color:#1a7f4b">+0.39%</td><td class="n">+0.00%</td></tr>
+<tr><td>L6 现价 &lt; 15元</td><td class="n">7073</td><td class="n" style="color:#c53030;font-weight:600">40.7%</td><td class="n" style="color:#c53030">-0.42%</td><td class="n">-0.89%</td></tr>
+<tr><td>L6x 现价 ≥ 15元（条件⑤剔除）</td><td class="n">5762</td><td class="n" style="color:#b7791f;font-weight:600">44.3%</td><td class="n" style="color:#c53030">-0.33%</td><td class="n">-0.72%</td></tr>
+<tr><td>L7 成交额 &gt; 5亿</td><td class="n">5646</td><td class="n" style="color:#c53030;font-weight:600">41.1%</td><td class="n" style="color:#c53030">-0.73%</td><td class="n">-1.27%</td></tr>
+<tr><td>L7x 成交额 ≤ 5亿（条件⑥剔除）</td><td class="n">7189</td><td class="n" style="color:#b7791f;font-weight:600">43.4%</td><td class="n" style="color:#c53030">-0.10%</td><td class="n">-0.61%</td></tr>
+</table>
+<div class="card">
+<h3>逐条判定</h3>
+<table>
+<tr><th style="width:180px">条件</th><th style="width:70px">判定</th><th>证据</th></tr>
+<tr><td>B · 3日回调 ≥ -10%</td><td><span class="tag ok">有效</span></td>
+<td>被剔除的 942 只胜率仅 36.4%、均 -1.47%，明显差于保留组 42.8% / -0.29%。<b>唯一方向正确的条件。</b></td></tr>
+<tr><td>A · 五日内涨停过</td><td><span class="tag mid">中性</span></td>
+<td>本身无预测力，但"当日涨停 T-0"这一子集显著为正（52.2%，p=0.014），"隔日 T-1~T-4"显著为负（39.2%）。<b>关键在把 A 的时间窗从 5 天收到 1 天。</b></td></tr>
+<tr><td>C · 板块在 MA10 上方</td><td><span class="tag no">负贡献</span></td>
+<td>保留组 40.5% / -0.49%，被剔除（板块破 MA10）6747 只反而 44.1% / -0.18%。<b>方向完全相反。</b></td></tr>
+<tr><td>C2 · 近3日不破 MA5</td><td><span class="tag no">负贡献</span></td>
+<td>保留 41.0% / -0.50%，被剔除（破 5 日线）6238 只 44.5% / -0.10%。<b>强势股次日更容易被兑现。</b></td></tr>
+<tr><td>D · 现价 ≤ 20 元</td><td><span class="tag no">负贡献</span></td>
+<td>≤20 元 41.1%，&gt;20 元 44.8%；≥50 元更是 46.2%（p=0.005）。<b>低价股次日更差，单调反向。</b></td></tr>
+<tr><td>⑤ · 现价 &lt; 15 元</td><td><span class="tag no">负贡献</span></td>
+<td>&lt;15 元 40.7%，≥15 元 44.3%。同上的加剧版。</td></tr>
+<tr><td>②③ · 5日涨幅 ∈ [-15,30]</td><td><span class="tag no">负贡献</span></td>
+<td>5日涨幅 &gt;30% 的 767 只胜率 49.9% / +0.39%，是全表最强的正向子集之一。<b>"涨幅温和"这个设定是反的。</b></td></tr>
+<tr><td>⑥ · 成交额 &gt; 5 亿</td><td><span class="tag no">最大拖累</span></td>
+<td>&gt;5 亿 41.1% / -0.73%；&lt;2 亿 45.1% / +0.08%；5-20 亿区间最差 40.7% / -0.74%。<b>方案三最差的首要原因。</b></td></tr>
+</table>
+</div>
+
+<h2>四、消融实验：去掉某一个条件会怎样</h2>
+<table>
+<tr><th>变体</th><th class="n">n</th><th class="n">上涨占比</th><th class="n">平均涨跌</th></tr>
+<tr><td>方案一 · 完整</td><td class="n">3953</td><td class="n" style="color:#c53030;font-weight:600">40.5%</td><td class="n" style="color:#c53030">-0.49%</td></tr>
+<tr><td>方案一 · 去掉板块条件C</td><td class="n">11893</td><td class="n" style="color:#b7791f;font-weight:600">42.8%</td><td class="n" style="color:#c53030">-0.29%</td></tr>
+<tr><td>方案一 · 去掉回调条件B</td><td class="n">4052</td><td class="n" style="color:#c53030;font-weight:600">40.4%</td><td class="n" style="color:#c53030">-0.51%</td></tr>
+<tr><td>方案一 · 只留涨停条件A</td><td class="n">12835</td><td class="n" style="color:#b7791f;font-weight:600">42.4%</td><td class="n" style="color:#c53030">-0.38%</td></tr>
+<tr><td>方案二 · 完整</td><td class="n">3549</td><td class="n" style="color:#c53030;font-weight:600">39.3%</td><td class="n" style="color:#c53030">-0.60%</td></tr>
+<tr><td>方案二 · 去掉ma5条件</td><td class="n">7833</td><td class="n" style="color:#c53030;font-weight:600">41.4%</td><td class="n" style="color:#c53030">-0.35%</td></tr>
+<tr><td>方案二 · 去掉价格≤20</td><td class="n">5655</td><td class="n" style="color:#c53030;font-weight:600">41.0%</td><td class="n" style="color:#c53030">-0.50%</td></tr>
+<tr><td>方案二 · 去掉回调条件</td><td class="n">3549</td><td class="n" style="color:#c53030;font-weight:600">39.3%</td><td class="n" style="color:#c53030">-0.60%</td></tr>
+<tr><td>方案三 · 完整</td><td class="n">909</td><td class="n" style="color:#c53030;font-weight:600">35.4%</td><td class="n" style="color:#c53030">-1.07%</td></tr>
+<tr><td>方案三 · 去掉板块条件④</td><td class="n">2327</td><td class="n" style="color:#c53030;font-weight:600">36.7%</td><td class="n" style="color:#c53030">-1.07%</td></tr>
+<tr><td>方案三 · 去掉价格&lt;15</td><td class="n">1826</td><td class="n" style="color:#c53030;font-weight:600">38.4%</td><td class="n" style="color:#c53030">-0.98%</td></tr>
+<tr><td>方案三 · 去掉成交额&gt;5亿</td><td class="n">2113</td><td class="n" style="color:#c53030;font-weight:600">38.9%</td><td class="n" style="color:#c53030">-0.46%</td></tr>
+<tr><td>方案三 · 去掉5日涨幅条件</td><td class="n">1016</td><td class="n" style="color:#c53030;font-weight:600">35.8%</td><td class="n" style="color:#c53030">-1.06%</td></tr>
+</table>
+<div class="bad-note">
+<b>方案一：</b>完整 40.5% → 去掉板块条件 C 变 42.8%（+2.3pp，<b>变好</b>）；去掉回调 B 降到 40.4%（变差）。
+只有 B 有正贡献，C 纯粹拖累。<br>
+<b>方案二：</b>完整 39.3% → 去掉 ma5 变 41.4%、去掉价格上限变 41.0%。<b>三个附加条件全部负贡献。</b><br>
+<b>方案三：</b>完整 35.4%（最差）→ 去掉成交额变 38.9%（最大改善 +3.5pp）、去掉价格变 38.4%、去掉板块变 36.7%。
+<b>六条件是全场最差组合，条件越多越差。</b>
+</div>
+
+<h2>五、最强单一因子：距涨停天数</h2>
+<p>这是本次验证最重要的发现。<code>days_since</code>（0 = 当日涨停，1 = 昨日涨停，…）对次日收益有单调影响。</p>
+<table>
+<tr><th class="n">信息系数（Spearman IC）</th><th class="n">n</th><th class="n">IC</th></tr>
+<tr><td>amount</td><td class="n">12835</td><td class="n" style="color:#c53030;font-weight:600">-0.072</td></tr>
+<tr><td>days_since</td><td class="n">12835</td><td class="n" style="color:#c53030;font-weight:600">-0.069</td></tr>
+<tr><td>ma5_gap</td><td class="n">12835</td><td class="n" style="color:#1a7f4b;font-weight:600">+0.053</td></tr>
+<tr><td>ch3</td><td class="n">12835</td><td class="n" style="color:#1a7f4b;font-weight:600">+0.046</td></tr>
+<tr><td>streak</td><td class="n">12835</td><td class="n" style="color:#c53030;font-weight:600">-0.033</td></tr>
+<tr><td>ch5</td><td class="n">12835</td><td class="n" style="color:#c53030;font-weight:600">-0.022</td></tr>
+<tr><td>close</td><td class="n">12835</td><td class="n" style="color:#1a7f4b;font-weight:600">+0.014</td></tr>
+</table>
+<p>IC 绝对值都在 0.07 以下，说明<b>所有单因子都极弱</b>；其中 <code>days_since</code>（-0.069）与
+<code>amount</code>（-0.072）是相对最强的两个，方向都是"越小越好"——即<b>越新鲜、成交额越小越好</b>。</p>
+
+<h3>分层表现</h3>
+<table>
+<tr><th>分层</th><th class="n">n</th><th class="n">上涨占比</th><th class="n">平均涨跌</th><th class="n">p</th></tr>
+<tr class="grp"><td colspan="5">距涨停天数</td></tr>
+<tr><td class="ind">距涨停 T-0 当日涨停</td><td class="n">3131</td><td class="n" style="color:#1a7f4b;font-weight:600">52.2%</td><td class="n" style="color:#1a7f4b">+1.11%</td><td class="n">0.014</td></tr>
+<tr><td class="ind">距涨停 T-1 昨日涨停</td><td class="n">2564</td><td class="n" style="color:#c53030;font-weight:600">36.5%</td><td class="n" style="color:#c53030">-1.16%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind">距涨停 T-2 前2日涨停</td><td class="n">2463</td><td class="n" style="color:#c53030;font-weight:600">41.3%</td><td class="n" style="color:#c53030">-0.70%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind">距涨停 T-3 前3日涨停</td><td class="n">2386</td><td class="n" style="color:#c53030;font-weight:600">35.3%</td><td class="n" style="color:#c53030">-1.15%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind">距涨停 T-4 前4日涨停</td><td class="n">2291</td><td class="n" style="color:#b7791f;font-weight:600">43.8%</td><td class="n" style="color:#c53030">-0.38%</td><td class="n">&lt;0.001</td></tr>
+<tr class="grp"><td colspan="5">涨停次数</td></tr>
+<tr><td class="ind"> 5日内涨停1次</td><td class="n">10369</td><td class="n" style="color:#b7791f;font-weight:600">42.2%</td><td class="n" style="color:#c53030">-0.38%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 5日内涨停2次</td><td class="n">1810</td><td class="n" style="color:#b7791f;font-weight:600">42.2%</td><td class="n" style="color:#c53030">-0.43%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 5日内涨停≥3次</td><td class="n">656</td><td class="n" style="color:#b7791f;font-weight:600">45.9%</td><td class="n" style="color:#c53030">-0.19%</td><td class="n">0.039</td></tr>
+<tr class="grp"><td colspan="5">现价(元)</td></tr>
+<tr><td class="ind"> 现价&lt;5元</td><td class="n">1833</td><td class="n" style="color:#c53030;font-weight:600">40.0%</td><td class="n" style="color:#c53030">-0.32%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 现价5-10元</td><td class="n">3077</td><td class="n" style="color:#c53030;font-weight:600">40.3%</td><td class="n" style="color:#c53030">-0.52%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 现价10-20元</td><td class="n">3575</td><td class="n" style="color:#b7791f;font-weight:600">42.3%</td><td class="n" style="color:#c53030">-0.40%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 现价20-50元</td><td class="n">2957</td><td class="n" style="color:#b7791f;font-weight:600">44.2%</td><td class="n" style="color:#c53030">-0.32%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 现价≥50元</td><td class="n">1393</td><td class="n" style="color:#b7791f;font-weight:600">46.2%</td><td class="n" style="color:#c53030">-0.18%</td><td class="n">0.005</td></tr>
+<tr class="grp"><td colspan="5">当日成交额</td></tr>
+<tr><td class="ind"> 成交额&lt;2亿</td><td class="n">3297</td><td class="n" style="color:#b7791f;font-weight:600">45.1%</td><td class="n" style="color:#1a7f4b">+0.08%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 成交额2-5亿</td><td class="n">3892</td><td class="n" style="color:#c53030;font-weight:600">41.9%</td><td class="n" style="color:#c53030">-0.25%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 成交额5-20亿</td><td class="n">4597</td><td class="n" style="color:#c53030;font-weight:600">40.7%</td><td class="n" style="color:#c53030">-0.74%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 成交额&gt;20亿</td><td class="n">1049</td><td class="n" style="color:#b7791f;font-weight:600">42.6%</td><td class="n" style="color:#c53030">-0.66%</td><td class="n">&lt;0.001</td></tr>
+<tr class="grp"><td colspan="5">3日涨幅</td></tr>
+<tr><td class="ind"> 3日涨幅 &lt;-10%</td><td class="n">942</td><td class="n" style="color:#c53030;font-weight:600">36.4%</td><td class="n" style="color:#c53030">-1.47%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 3日涨幅 -10~0%</td><td class="n">3066</td><td class="n" style="color:#c53030;font-weight:600">41.3%</td><td class="n" style="color:#c53030">-0.57%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 3日涨幅 0~10%</td><td class="n">4863</td><td class="n" style="color:#c53030;font-weight:600">41.8%</td><td class="n" style="color:#c53030">-0.35%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 3日涨幅 10~20%</td><td class="n">2840</td><td class="n" style="color:#b7791f;font-weight:600">44.1%</td><td class="n" style="color:#c53030">-0.11%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 3日涨幅 ≥20%</td><td class="n">1124</td><td class="n" style="color:#b7791f;font-weight:600">47.9%</td><td class="n" style="color:#1a7f4b">+0.29%</td><td class="n">0.161</td></tr>
+<tr class="grp"><td colspan="5">5日涨幅</td></tr>
+<tr><td class="ind"> 5日涨幅 &lt;-15%</td><td class="n">113</td><td class="n" style="color:#b7791f;font-weight:600">46.0%</td><td class="n" style="color:#c53030">-1.35%</td><td class="n">0.452</td></tr>
+<tr><td class="ind"> 5日涨幅 -15~0%</td><td class="n">1998</td><td class="n" style="color:#b7791f;font-weight:600">44.4%</td><td class="n" style="color:#c53030">-0.41%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 5日涨幅 0~15%</td><td class="n">7428</td><td class="n" style="color:#c53030;font-weight:600">41.4%</td><td class="n" style="color:#c53030">-0.35%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 5日涨幅 15~30%</td><td class="n">2529</td><td class="n" style="color:#c53030;font-weight:600">41.2%</td><td class="n" style="color:#c53030">-0.61%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 5日涨幅 ≥30%</td><td class="n">767</td><td class="n" style="color:#b7791f;font-weight:600">49.9%</td><td class="n" style="color:#1a7f4b">+0.39%</td><td class="n">1.000</td></tr>
+<tr class="grp"><td colspan="5">偏离5日线</td></tr>
+<tr><td class="ind"> 偏离5日线 &lt;-5%</td><td class="n">1205</td><td class="n" style="color:#c53030;font-weight:600">40.1%</td><td class="n" style="color:#c53030">-1.12%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 偏离5日线 -5~0%</td><td class="n">2823</td><td class="n" style="color:#c53030;font-weight:600">40.1%</td><td class="n" style="color:#c53030">-0.74%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 偏离5日线 0~5%</td><td class="n">3957</td><td class="n" style="color:#c53030;font-weight:600">41.1%</td><td class="n" style="color:#c53030">-0.50%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 偏离5日线 5~15%</td><td class="n">4240</td><td class="n" style="color:#b7791f;font-weight:600">44.2%</td><td class="n" style="color:#c53030">-0.03%</td><td class="n">&lt;0.001</td></tr>
+<tr><td class="ind"> 偏离5日线 ≥15%</td><td class="n">610</td><td class="n" style="color:#1a7f4b;font-weight:600">53.0%</td><td class="n" style="color:#1a7f4b">+1.16%</td><td class="n">0.156</td></tr>
+
+</table>
+<div class="good-note">
+<b>T-0 当日涨停：3131 只，胜率 52.2%，均 +1.11%，中位 +0.43%，p=0.0137 —— 全窗口唯一显著为正的因子。</b><br>
+T-1 昨日涨停仅 36.5% / -1.16%，T-3 只有 35.3% / -1.15%。
+而三套方案池里 <b>78% 的票是隔日追买</b>（方案一 T-0 仅占 22%，方案二 24%，方案三 18%）——
+这就是正确率崩到 40% 以下的根本原因。
+</div>
+
+<h3>T-0 内部的因子挖掘（网格搜索，要求前后半段各 ≥30 样本）</h3>
+<table>
+<tr><th>组合</th><th class="n">n</th><th class="n">上涨占比</th><th class="n">平均涨跌</th>
+<th class="n">前半段<br>n/胜率</th><th class="n">后半段<br>n/胜率</th></tr>
+<tr><td>5日涨幅&gt;20% + 成交额&lt;2亿 + 偏离5日线≥15%</td><td class="n">93</td><td class="n" style="color:#1a7f4b;font-weight:600">75.3%</td><td class="n" style="color:#1a7f4b">+5.10%</td><td class="n">50/84.0%</td><td class="n">43/65.1%</td></tr>
+<tr><td>成交额&lt;2亿 + 偏离5日线≥15%</td><td class="n">95</td><td class="n" style="color:#1a7f4b;font-weight:600">73.7%</td><td class="n" style="color:#1a7f4b">+4.89%</td><td class="n">51/82.4%</td><td class="n">44/63.6%</td></tr>
+<tr><td>5日涨幅&gt;20% + 成交额&lt;2亿</td><td class="n">158</td><td class="n" style="color:#1a7f4b;font-weight:600">66.5%</td><td class="n" style="color:#1a7f4b">+3.59%</td><td class="n">84/78.6%</td><td class="n">74/52.7%</td></tr>
+<tr><td>5日涨幅&gt;20% + 成交额&lt;2亿 + 连板≥2</td><td class="n">136</td><td class="n" style="color:#1a7f4b;font-weight:600">66.2%</td><td class="n" style="color:#1a7f4b">+3.44%</td><td class="n">76/77.6%</td><td class="n">60/51.7%</td></tr>
+<tr><td>5日涨幅&gt;30% + 板块破MA10 + 偏离5日线≥15%</td><td class="n">117</td><td class="n" style="color:#1a7f4b;font-weight:600">65.8%</td><td class="n" style="color:#1a7f4b">+3.49%</td><td class="n">44/65.9%</td><td class="n">73/65.8%</td></tr>
+<tr><td>5日涨幅&gt;30% + 偏离5日线≥15% + 连板≥2</td><td class="n">232</td><td class="n" style="color:#1a7f4b;font-weight:600">64.7%</td><td class="n" style="color:#1a7f4b">+2.76%</td><td class="n">125/65.6%</td><td class="n">107/63.6%</td></tr>
+<tr><td>5日涨幅&gt;30% + 板块破MA10 + 连板≥2</td><td class="n">123</td><td class="n" style="color:#1a7f4b;font-weight:600">64.2%</td><td class="n" style="color:#1a7f4b">+2.84%</td><td class="n">51/56.9%</td><td class="n">72/69.4%</td></tr>
+<tr><td>5日涨幅&gt;30% + 偏离5日线≥15%</td><td class="n">271</td><td class="n" style="color:#1a7f4b;font-weight:600">64.2%</td><td class="n" style="color:#1a7f4b">+2.76%</td><td class="n">145/64.1%</td><td class="n">126/64.3%</td></tr>
+<tr><td>5日涨幅&gt;30% + 板块破MA10</td><td class="n">144</td><td class="n" style="color:#1a7f4b;font-weight:600">63.9%</td><td class="n" style="color:#1a7f4b">+3.15%</td><td class="n">56/57.1%</td><td class="n">88/68.2%</td></tr>
+<tr><td>成交额&lt;2亿 + 连板≥2</td><td class="n">234</td><td class="n" style="color:#1a7f4b;font-weight:600">62.8%</td><td class="n" style="color:#1a7f4b">+2.95%</td><td class="n">127/70.9%</td><td class="n">107/53.3%</td></tr>
+<tr><td>5日涨幅&gt;30% + 连板≥2</td><td class="n">287</td><td class="n" style="color:#1a7f4b;font-weight:600">62.7%</td><td class="n" style="color:#1a7f4b">+2.46%</td><td class="n">157/61.8%</td><td class="n">130/63.8%</td></tr>
+<tr><td>5日涨幅&gt;30%</td><td class="n">334</td><td class="n" style="color:#1a7f4b;font-weight:600">62.3%</td><td class="n" style="color:#1a7f4b">+2.47%</td><td class="n">179/60.3%</td><td class="n">155/64.5%</td></tr>
+<tr><td>5日涨幅&gt;30% + 现价≥20元 + 连板≥2</td><td class="n">89</td><td class="n" style="color:#1a7f4b;font-weight:600">61.8%</td><td class="n" style="color:#1a7f4b">+2.41%</td><td class="n">46/69.6%</td><td class="n">43/53.5%</td></tr>
+<tr><td>5日涨幅&gt;30% + 现价&lt;10元 + 偏离5日线≥15%</td><td class="n">85</td><td class="n" style="color:#1a7f4b;font-weight:600">61.2%</td><td class="n" style="color:#1a7f4b">+1.51%</td><td class="n">45/53.3%</td><td class="n">40/70.0%</td></tr>
+</table>
+<p class="note">前后半段稳定性是关键：<b>"T-0 + 5日涨幅&gt;30% + 偏离5日线≥15%"</b>（271 只，64.2% / +2.76%）
+两段分别 64.1% / 64.3%，<b>高度稳健</b>；而"T-0 + 成交额&lt;2亿"这类小样本组合在两段间波动极大
+（82.4% → 63.6%），不可靠。</p>
+
+<h2>六、收益分布：不是"小亏"，是"尾部左偏"</h2>
+<table>
+<tr><th>池</th><th class="n">n</th><th class="n">≥+5%</th><th class="n">+2~+5%</th><th class="n">0~+2%</th><th class="n">平盘</th><th class="n">-2~0%</th><th class="n">-5~-2%</th><th class="n"><-5%</th></tr>
+<tr><td>涨停股全体</td><td class="n">12835</td><td class="n">14.4</td><td class="n">13.0</td><td class="n">15.0</td><td class="n">1.0</td><td class="n">17.6</td><td class="n">22.6</td><td class="n">16.5</td></tr>
+<tr><td>方案一 三条件</td><td class="n">3953</td><td class="n">13.6</td><td class="n">12.5</td><td class="n">14.4</td><td class="n">1.1</td><td class="n">19.2</td><td class="n">23.7</td><td class="n">15.6</td></tr>
+<tr><td>方案二 四条件</td><td class="n">3549</td><td class="n">14.3</td><td class="n">11.5</td><td class="n">13.4</td><td class="n">1.1</td><td class="n">18.3</td><td class="n">23.3</td><td class="n">18.1</td></tr>
+<tr><td>方案三 六条件</td><td class="n">909</td><td class="n">12.7</td><td class="n">11.7</td><td class="n">11.1</td><td class="n">1.5</td><td class="n">15.3</td><td class="n">27.3</td><td class="n">20.5</td></tr>
+<tr><td>T-0 当日涨停</td><td class="n">3131</td><td class="n hot">27.9</td><td class="n">13.1</td><td class="n">11.3</td><td class="n">0.5</td><td class="n">11.5</td><td class="n">19.2</td><td class="n">16.6</td></tr>
+
+</table>
+<p>方案三的极端亏损（&lt;-5%）占比 20.5%，而 &gt;+5% 只有 12.7%；对照组 T-0 的 &gt;+5% 高达 27.9%。
+<b>筛选条件把右尾削掉了、左尾留下了。</b></p>
+
+<h2>七、大盘同步性：正确率其实是 beta 的影子</h2>
+<table>
+<tr><th>池</th><th class="n">交易日数</th><th class="n">池胜率 vs 全A胜率 相关系数</th><th class="n">beta</th></tr>
+<tr><td>方案一 · 三条件</td><td class="n">46</td><td class="n">0.433</td><td class="n">0.378</td></tr>
+<tr><td>方案二 · 四条件</td><td class="n">50</td><td class="n">0.766</td><td class="n">0.447</td></tr>
+<tr><td>方案三 · 六条件</td><td class="n">46</td><td class="n">0.343</td><td class="n">0.370</td></tr>
+</table>
+<table>
+<tr><th>分层</th><th class="n">n</th><th class="n">上涨占比</th><th class="n">平均涨跌</th></tr>
+<tr><td>方案一 · 三条件 | T日大盘涨</td><td class="n">1808</td><td class="n" style="color:#b7791f;font-weight:600">44.5%</td><td class="n" style="color:#1a7f4b">+0.01%</td></tr>
+<tr><td>方案一 · 三条件 | T日大盘跌</td><td class="n">2145</td><td class="n" style="color:#c53030;font-weight:600">37.1%</td><td class="n" style="color:#c53030">-0.92%</td></tr>
+<tr><td>方案二 · 四条件 | T日大盘涨</td><td class="n">1713</td><td class="n" style="color:#b7791f;font-weight:600">42.2%</td><td class="n" style="color:#c53030">-0.17%</td></tr>
+<tr><td>方案二 · 四条件 | T日大盘跌</td><td class="n">1836</td><td class="n" style="color:#c53030;font-weight:600">36.5%</td><td class="n" style="color:#c53030">-1.00%</td></tr>
+<tr><td>方案三 · 六条件 | T日大盘涨</td><td class="n">412</td><td class="n" style="color:#c53030;font-weight:600">36.4%</td><td class="n" style="color:#c53030">-0.88%</td></tr>
+<tr><td>方案三 · 六条件 | T日大盘跌</td><td class="n">497</td><td class="n" style="color:#c53030;font-weight:600">34.6%</td><td class="n" style="color:#c53030">-1.22%</td></tr>
+</table>
+<div class="bad-note">
+方案二与全A胜率的相关系数高达 <b>0.766</b>——<b>池子的次日正确率有 59% 的方差可以由大盘方向解释</b>。
+T日大盘上涨时方案一 44.5% / +0.01%，T日大盘下跌时 37.1% / -0.92%。
+<b>择时（判断明天大盘涨不涨）比选股重要一个数量级。</b>
+</div>
+
+<h2>八、近两周逐日（你的实际使用窗口 11-03 ~ 11-17）</h2>
+<table>
+<tr><th>T日</th><th class="n">全A均涨</th><th class="n">全A上涨%</th>
+<th class="n">方案一<br>n</th><th class="n">胜率</th>
+<th class="n">方案二<br>n</th><th class="n">胜率</th>
+<th class="n">方案三<br>n</th><th class="n">胜率</th>
+<th class="n">T-0<br>n</th><th class="n">胜率</th></tr>
+<tr><td>2026-11-03</td><td class="n">+2.83%</td><td class="n">84%</td><td class="n">8</td><td class="n" style="color:#c53030">12%</td><td class="n">50</td><td class="n" style="color:#b7791f">42%</td><td class="n">1</td><td class="n" style="color:#c53030">0%</td><td class="n">48</td><td class="n" style="color:#c53030">38%</td></tr>
+<tr><td>2026-11-04</td><td class="n">+2.30%</td><td class="n">87%</td><td class="n">45</td><td class="n" style="color:#1a7f4b">80%</td><td class="n">85</td><td class="n" style="color:#1a7f4b">75%</td><td class="n">9</td><td class="n" style="color:#1a7f4b">89%</td><td class="n">118</td><td class="n" style="color:#1a7f4b">81%</td></tr>
+<tr><td>2026-11-05</td><td class="n">-1.89%</td><td class="n">14%</td><td class="n">59</td><td class="n" style="color:#c53030">19%</td><td class="n">108</td><td class="n" style="color:#c53030">29%</td><td class="n">17</td><td class="n" style="color:#c53030">12%</td><td class="n">84</td><td class="n" style="color:#c53030">36%</td></tr>
+<tr><td>2026-11-06</td><td class="n">+0.11%</td><td class="n">40%</td><td class="n">164</td><td class="n" style="color:#b7791f">46%</td><td class="n">101</td><td class="n" style="color:#c53030">41%</td><td class="n">29</td><td class="n" style="color:#1a7f4b">52%</td><td class="n">21</td><td class="n" style="color:#1a7f4b">71%</td></tr>
+<tr><td>2026-11-09</td><td class="n">+1.74%</td><td class="n">77%</td><td class="n">168</td><td class="n" style="color:#1a7f4b">79%</td><td class="n">88</td><td class="n" style="color:#1a7f4b">78%</td><td class="n">36</td><td class="n" style="color:#1a7f4b">75%</td><td class="n">54</td><td class="n" style="color:#1a7f4b">89%</td></tr>
+<tr><td>2026-11-10</td><td class="n">+1.14%</td><td class="n">63%</td><td class="n">174</td><td class="n" style="color:#1a7f4b">55%</td><td class="n">96</td><td class="n" style="color:#b7791f">46%</td><td class="n">28</td><td class="n" style="color:#b7791f">46%</td><td class="n">93</td><td class="n" style="color:#1a7f4b">69%</td></tr>
+<tr><td>2026-11-11</td><td class="n">-1.50%</td><td class="n">16%</td><td class="n">214</td><td class="n" style="color:#c53030">30%</td><td class="n">108</td><td class="n" style="color:#c53030">30%</td><td class="n">46</td><td class="n" style="color:#c53030">35%</td><td class="n">85</td><td class="n" style="color:#c53030">38%</td></tr>
+<tr><td>2026-11-12</td><td class="n">-2.08%</td><td class="n">14%</td><td class="n">207</td><td class="n" style="color:#c53030">23%</td><td class="n">102</td><td class="n" style="color:#c53030">20%</td><td class="n">42</td><td class="n" style="color:#c53030">14%</td><td class="n">37</td><td class="n" style="color:#c53030">38%</td></tr>
+<tr><td>2026-11-13</td><td class="n">-2.37%</td><td class="n">20%</td><td class="n">85</td><td class="n" style="color:#c53030">25%</td><td class="n">58</td><td class="n" style="color:#c53030">31%</td><td class="n">17</td><td class="n" style="color:#c53030">41%</td><td class="n">36</td><td class="n" style="color:#b7791f">47%</td></tr>
+<tr><td>2026-11-16</td><td class="n">-1.51%</td><td class="n">24%</td><td class="n">13</td><td class="n" style="color:#c53030">23%</td><td class="n">31</td><td class="n" style="color:#c53030">23%</td><td class="n">7</td><td class="n" style="color:#c53030">29%</td><td class="n">32</td><td class="n" style="color:#1a7f4b">50%</td></tr>
+<tr><td>2026-11-17</td><td class="n">-1.08%</td><td class="n">24%</td><td class="n">1</td><td class="n" style="color:#1a7f4b">100%</td><td class="n">20</td><td class="n" style="color:#b7791f">45%</td><td class="n">1</td><td class="n" style="color:#1a7f4b">100%</td><td class="n">37</td><td class="n" style="color:#1a7f4b">51%</td></tr>
+
+</table>
+<table>
+<tr><th>池（近两周）</th><th class="n">n</th><th class="n">上涨占比</th><th class="n">平均涨跌</th><th class="n">中位数</th>
+<th class="n">逐日超额<br>(胜率/收益)</th></tr>
+<tr><td>基准1 · 五日内涨停股全体</td><td class="n">2946</td><td class="n" style="color:#b7791f;font-weight:600">46.4%</td><td class="n" style="color:#c53030">-0.20%</td><td class="n">-0.40%</td><td class="n">+0.00 vs +0.00</td></tr>
+<tr><td>方案一 · 三条件</td><td class="n">1138</td><td class="n" style="color:#b7791f;font-weight:600">43.0%</td><td class="n" style="color:#c53030">-0.53%</td><td class="n">-0.79%</td><td class="n">+0.00 vs +0.00</td></tr>
+<tr><td>方案二 · 四条件</td><td class="n">847</td><td class="n" style="color:#b7791f;font-weight:600">42.0%</td><td class="n" style="color:#c53030">-0.47%</td><td class="n">-0.92%</td><td class="n">+0.00 vs +0.00</td></tr>
+<tr><td>方案三 · 六条件</td><td class="n">233</td><td class="n" style="color:#c53030;font-weight:600">41.6%</td><td class="n" style="color:#c53030">-0.77%</td><td class="n">-1.39%</td><td class="n">+0.00 vs +0.00</td></tr>
+</table>
+<p>近两周里，11-04、11-09、11-06 这三天池子表现很好（85%~89%），但对应的是全A单日 +2.30% / +1.74% 的大反弹日；
+11-05、11-11、11-12、11-13、11-16 五天下跌日，三池胜率全部掉到 14%~31%。
+<b>你的实际体验（"好像不太准"）主要来自 11-11 之后的连续下跌段</b>，而不是选股逻辑本身。</p>
+
+<h2>九、分板块：哪些行业池子能碰</h2>
+<table>
+<tr><th>行业板块（同花顺）</th><th class="n">n</th><th class="n">上涨占比</th><th class="n">平均涨跌</th></tr>
+<tr class="good"><td>贵金属</td><td class="n">30</td><td class="n" style="color:#1a7f4b;font-weight:600">73.3%</td><td class="n">+0.68%</td></tr>
+<tr class="good"><td>旅游及酒店</td><td class="n">67</td><td class="n" style="color:#1a7f4b;font-weight:600">56.7%</td><td class="n">+0.87%</td></tr>
+<tr class="good"><td>元件</td><td class="n">196</td><td class="n" style="color:#1a7f4b;font-weight:600">54.1%</td><td class="n">+0.58%</td></tr>
+<tr class="good"><td>小家电</td><td class="n">41</td><td class="n" style="color:#1a7f4b;font-weight:600">53.7%</td><td class="n">+2.10%</td></tr>
+<tr class="good"><td>军工装备</td><td class="n">53</td><td class="n" style="color:#1a7f4b;font-weight:600">52.8%</td><td class="n">+0.12%</td></tr>
+<tr class="good"><td>半导体</td><td class="n">116</td><td class="n" style="color:#1a7f4b;font-weight:600">52.6%</td><td class="n">+0.63%</td></tr>
+<tr class="good"><td>医疗服务</td><td class="n">80</td><td class="n" style="color:#1a7f4b;font-weight:600">52.5%</td><td class="n">+1.19%</td></tr>
+<tr class="good"><td>种植业与林业</td><td class="n">112</td><td class="n" style="color:#1a7f4b;font-weight:600">50.9%</td><td class="n">-0.03%</td></tr>
+<tr class="good"><td>化学纤维</td><td class="n">22</td><td class="n" style="color:#1a7f4b;font-weight:600">50.0%</td><td class="n">-0.33%</td></tr>
+<tr class="good"><td>厨卫电器</td><td class="n">16</td><td class="n" style="color:#1a7f4b;font-weight:600">50.0%</td><td class="n">+0.01%</td></tr>
+<tr class="good"><td>物流</td><td class="n">34</td><td class="n" style="color:#1a7f4b;font-weight:600">50.0%</td><td class="n">-0.60%</td></tr>
+<tr class="good"><td>军工电子</td><td class="n">28</td><td class="n" style="color:#1a7f4b;font-weight:600">50.0%</td><td class="n">-0.09%</td></tr>
+<tr class="bad"><td>软件开发</td><td class="n">72</td><td class="n" style="color:#c53030;font-weight:600">30.6%</td><td class="n">-1.63%</td></tr>
+<tr class="bad"><td>多元金融</td><td class="n">40</td><td class="n" style="color:#c53030;font-weight:600">30.0%</td><td class="n">-0.99%</td></tr>
+<tr class="bad"><td>其他电子</td><td class="n">31</td><td class="n" style="color:#c53030;font-weight:600">29.0%</td><td class="n">-1.20%</td></tr>
+<tr class="bad"><td>石油加工贸易</td><td class="n">35</td><td class="n" style="color:#c53030;font-weight:600">28.6%</td><td class="n">-1.04%</td></tr>
+<tr class="bad"><td>证券</td><td class="n">29</td><td class="n" style="color:#c53030;font-weight:600">27.6%</td><td class="n">-1.17%</td></tr>
+<tr class="bad"><td>环境治理</td><td class="n">45</td><td class="n" style="color:#c53030;font-weight:600">26.7%</td><td class="n">-1.72%</td></tr>
+<tr class="bad"><td>造纸</td><td class="n">23</td><td class="n" style="color:#c53030;font-weight:600">26.1%</td><td class="n">-1.51%</td></tr>
+<tr class="bad"><td>钢铁</td><td class="n">20</td><td class="n" style="color:#c53030;font-weight:600">25.0%</td><td class="n">-0.80%</td></tr>
+<tr class="bad"><td>综合</td><td class="n">25</td><td class="n" style="color:#c53030;font-weight:600">24.0%</td><td class="n">-1.40%</td></tr>
+<tr class="bad"><td>汽车整车</td><td class="n">18</td><td class="n" style="color:#c53030;font-weight:600">22.2%</td><td class="n">-1.81%</td></tr>
+<tr class="bad"><td>轨交设备</td><td class="n">20</td><td class="n" style="color:#c53030;font-weight:600">20.0%</td><td class="n">-1.41%</td></tr>
+<tr class="bad"><td>医疗器械</td><td class="n">36</td><td class="n" style="color:#c53030;font-weight:600">19.4%</td><td class="n">-1.81%</td></tr>
+
+</table>
+<p class="note">样本量 ≥15 的 89 个板块里：贵金属（73.3% / n=30）、旅游及酒店（56.7% / n=67）、元件（54.1% / n=196）、
+半导体（52.6% / n=116）可用；医疗器械（19.4% / n=36）、轨交设备（20.0%）、汽车整车（22.2%）、
+综合（24.0%）、钢铁（25.0%）应直接排除。<b>板块筛选本身可能比个股条件更有效。</b></p>
+
+<h2>十、稳健性检验（前半段 vs 后半段）</h2>
+<table>
+<tr><th>方案</th><th class="n">前半段 n</th><th class="n">前半段胜率</th>
+<th class="n">后半段 n</th><th class="n">后半段胜率</th></tr>
+<tr><td>原始 方案一（现状）</td><td class="n">2670</td><td class="n" style="color:#c53030">40.0%</td><td class="n">1283</td><td class="n" style="color:#c53030">41.5%</td></tr>
+<tr><td>原始 方案二（现状）</td><td class="n">2026</td><td class="n" style="color:#c53030">37.4%</td><td class="n">1523</td><td class="n" style="color:#c53030">41.8%</td></tr>
+<tr><td>原始 方案三（现状）</td><td class="n">623</td><td class="n" style="color:#c53030">34.2%</td><td class="n">286</td><td class="n" style="color:#c53030">38.1%</td></tr>
+<tr><td>修正A：仅当日涨停(T-0)</td><td class="n">1637</td><td class="n" style="color:#1a7f4b">51.1%</td><td class="n">1494</td><td class="n" style="color:#1a7f4b">53.5%</td></tr>
+<tr><td>修正B：T-0 + 3日回调≥-10%</td><td class="n">1629</td><td class="n" style="color:#1a7f4b">51.1%</td><td class="n">1486</td><td class="n" style="color:#1a7f4b">53.6%</td></tr>
+<tr><td>修正C：T-0 + 5日涨幅&gt;30%</td><td class="n">179</td><td class="n" style="color:#1a7f4b">60.3%</td><td class="n">155</td><td class="n" style="color:#1a7f4b">64.5%</td></tr>
+<tr><td>修正D：T-0 + 板块破MA10</td><td class="n">840</td><td class="n" style="color:#1a7f4b">51.2%</td><td class="n">1114</td><td class="n" style="color:#1a7f4b">54.2%</td></tr>
+<tr><td>修正E：T-0 + 偏离5日线≥15%</td><td class="n">227</td><td class="n" style="color:#1a7f4b">59.9%</td><td class="n">216</td><td class="n" style="color:#1a7f4b">53.2%</td></tr>
+</table>
+<p>三套原始方案在两段都是 34%~42%，<b>结论一致地差，不是某一段的偶然</b>。
+修正方案 A（T-0）两段 51.1% / 53.5%，C（T-0 + 5日涨幅&gt;30%）两段 60.3% / 64.5%——<b>稳定</b>。</p>
+
+<h2>十一、线上真实持仓对账（11-16 选股 → 11-17 表现）</h2>
+<div class="card">
+<table>
+<tr><th>池</th><th>个股次日涨跌</th><th class="n">正确率</th></tr>
+<tr><td><b>picks</b>（4 只）</td>
+<td class="mono">000810 创维数字 -3.88% · 601188 龙江交通 +0.21% · 600467 好当家 <b>+10.00%</b> · 002124 天邦食品 -4.41%</td>
+<td class="n" style="color:#c53030;font-weight:600">1 / 4 = 25%</td></tr>
+<tr><td><b>picks_live_broken</b>（7 只）</td>
+<td class="mono">002905 -5.88% · 600715 -9.89% · 603103 -10.00% · 300528 -10.79% · 002739 -4.12% · 600977 -8.31% · 002343 -9.98%</td>
+<td class="n" style="color:#c53030;font-weight:600">0 / 7 = 0%</td></tr>
+<tr><td><b>picks_week</b>（5 只）</td>
+<td class="mono">601188 +0.21% · 002739 -4.12% · 002343 -9.98% · 600467 <b>+10.00%</b> · 002905 -5.88%</td>
+<td class="n" style="color:#b7791f;font-weight:600">2 / 5 = 40%</td></tr>
+</table>
+<div class="good-note">
+<b>唯一的正面发现：<code>picks_live_broken</code> 这 7 只被实时风控踢掉的股票，次日 7 只全灭（0/7，平均 -8.4%）。</b>
+这证明"次日盘中用板块实时行情二次校验、破 MA10 就剔除"这个动作<b>是真有效的</b>，应该保留并加强。
+</div>
+</div>
+
+<h2>十二、修正方案回测</h2>
+<table>
+<tr><th>方案</th><th class="n">n</th><th class="n">上涨占比</th><th class="n">平均涨跌</th><th class="n">中位数</th>
+<th class="n">p</th><th class="n">次日开盘买<br>胜率</th></tr>
+<tr><td>原始 方案一（现状）</td><td class="n">3953</td><td class="n" style="color:#c53030;font-weight:600">40.5%</td><td class="n" style="color:#c53030">-0.49%</td><td class="n">-0.99%</td><td class="n">3953</td><td class="n" style="color:#718096">39.8%</td></tr>
+<tr><td>原始 方案二（现状）</td><td class="n">3549</td><td class="n" style="color:#c53030;font-weight:600">39.3%</td><td class="n" style="color:#c53030">-0.60%</td><td class="n">-1.15%</td><td class="n">3549</td><td class="n" style="color:#718096">42.1%</td></tr>
+<tr><td>原始 方案三（现状）</td><td class="n">909</td><td class="n" style="color:#c53030;font-weight:600">35.4%</td><td class="n" style="color:#c53030">-1.07%</td><td class="n">-1.71%</td><td class="n">909</td><td class="n" style="color:#718096">40.3%</td></tr>
+<tr><td>修正A：仅当日涨停(T-0)</td><td class="n">3131</td><td class="n" style="color:#1a7f4b;font-weight:600">52.2%</td><td class="n" style="color:#1a7f4b">+1.11%</td><td class="n">+0.43%</td><td class="n">3131</td><td class="n" style="color:#718096">41.1%</td></tr>
+<tr><td>修正B：T-0 + 3日回调≥-10%</td><td class="n">3115</td><td class="n" style="color:#1a7f4b;font-weight:600">52.3%</td><td class="n" style="color:#1a7f4b">+1.12%</td><td class="n">+0.45%</td><td class="n">3115</td><td class="n" style="color:#718096">41.1%</td></tr>
+<tr><td>修正C：T-0 + 5日涨幅&gt;30%</td><td class="n">334</td><td class="n" style="color:#1a7f4b;font-weight:600">62.3%</td><td class="n" style="color:#1a7f4b">+2.47%</td><td class="n">+3.26%</td><td class="n">334</td><td class="n" style="color:#718096">42.2%</td></tr>
+<tr><td>修正D：T-0 + 板块破MA10</td><td class="n">1954</td><td class="n" style="color:#1a7f4b;font-weight:600">52.9%</td><td class="n" style="color:#1a7f4b">+1.23%</td><td class="n">+0.58%</td><td class="n">1954</td><td class="n" style="color:#718096">42.8%</td></tr>
+<tr><td>修正E：T-0 + 偏离5日线≥15%</td><td class="n">443</td><td class="n" style="color:#1a7f4b;font-weight:600">56.7%</td><td class="n" style="color:#1a7f4b">+1.95%</td><td class="n">+2.16%</td><td class="n">443</td><td class="n" style="color:#718096">40.9%</td></tr>
+<tr><td>修正F：T-0 + 现价≥20元</td><td class="n">1000</td><td class="n" style="color:#1a7f4b;font-weight:600">57.8%</td><td class="n" style="color:#1a7f4b">+1.51%</td><td class="n">+1.42%</td><td class="n">1000</td><td class="n" style="color:#718096">47.5%</td></tr>
+<tr><td>修正G：T-0 + 成交额&lt;2亿</td><td class="n">916</td><td class="n" style="color:#1a7f4b;font-weight:600">53.5%</td><td class="n" style="color:#1a7f4b">+1.63%</td><td class="n">+0.63%</td><td class="n">916</td><td class="n" style="color:#718096">34.3%</td></tr>
+<tr><td>修正H：T-0 + 3日涨幅≥20%</td><td class="n">630</td><td class="n" style="color:#1a7f4b;font-weight:600">54.8%</td><td class="n" style="color:#1a7f4b">+1.53%</td><td class="n">+1.44%</td><td class="n">630</td><td class="n" style="color:#718096">40.2%</td></tr>
+<tr><td>修正I：T-0 + 5日涨幅&gt;30% + 现价≥20元</td><td class="n">129</td><td class="n" style="color:#1a7f4b;font-weight:600">60.5%</td><td class="n" style="color:#1a7f4b">+2.52%</td><td class="n">+2.65%</td><td class="n">129</td><td class="n" style="color:#718096">48.8%</td></tr>
+<tr><td>修正J：T-0 + 5日涨幅&gt;30% + 板块破MA10</td><td class="n">144</td><td class="n" style="color:#1a7f4b;font-weight:600">63.9%</td><td class="n" style="color:#1a7f4b">+3.15%</td><td class="n">+4.98%</td><td class="n">144</td><td class="n" style="color:#718096">43.1%</td></tr>
+<tr><td>对照：T-1~T-4 全部</td><td class="n">9704</td><td class="n" style="color:#c53030;font-weight:600">39.2%</td><td class="n" style="color:#c53030">-0.86%</td><td class="n">-1.05%</td><td class="n">9704</td><td class="n" style="color:#718096">45.2%</td></tr>
+</table>
+<h3>候选池规模（可实盘性）</h3>
+<table>
+<tr><th>池</th><th class="n">有信号天数</th><th class="n">日均只数</th><th class="n">日中位</th><th class="n">单日最多</th></tr>
+<tr><td>方案一</td><td class="n">46 / 50</td><td class="n">79.1</td>
+<td class="n">40</td><td class="n">255</td></tr>
+<tr><td>方案二</td><td class="n">50 / 50</td><td class="n">71.0</td>
+<td class="n">60</td><td class="n">158</td></tr>
+<tr><td>方案三</td><td class="n">46 / 50</td><td class="n">18.2</td>
+<td class="n">11</td><td class="n">54</td></tr>
+</table>
+
+<h2>十三、结论与改法</h2>
+<div class="card">
+<h3>结论</h3>
+<ol>
+<li><b>三套条件全部无效</b>，且条件越多越差（40.5% → 39.3% → 35.4%，基准 42.4%）。</li>
+<li><b>只有一个条件方向正确</b>：B（3日回调 ≥ -10%）。其余 5 个条件（板块 MA10、MA5 持仓、价格上限、5日涨幅温和、成交额下限）<b>全部是负贡献</b>。</li>
+<li><b>核心病根是"追隔日涨停"</b>：方案池 78% 的票是 T-1~T-4 的隔日涨停股，这一子集胜率 39.2% / -0.86%；而 T-0 当日涨停股 52.2% / +1.11%（p=0.014）。</li>
+<li><b>正确率主要被大盘决定</b>（相关系数 0.34~0.77），选股几乎没有 alpha。</li>
+<li><b>唯一真正有效的现有机制是 <code>picks_live_broken</code></b> 的实时板块破位剔除（11-16 那批 0/7 全灭证明了它）。</li>
+</ol>
+</div>
+
+<div class="card">
+<h3>改法（按收益/改动量排序）</h3>
+<ol>
+<li><b>把 <code>LIMIT_UP_LOOKBACK</code> 从 5 改成 1（最重要）</b><br>
+<code>backend/services/watchlist_service.py:143</code>。只保留当日涨停。回测：胜率 42.4% → 52.2%，均收益 -0.38% → +1.11%。</li>
+<li><b>删掉板块 MA10 条件（条件 C / ④）</b><br>
+<code>_build_picks</code>、<code>_build_picks_week</code> 里的 <code>board["above_ma10"]</code> 判定。回测：方案一 40.5% → 42.8%。</li>
+<li><b>删掉成交额 &gt; 5 亿（条件 ⑥）</b><br>
+<code>backend/services/watchlist_service.py:167 WEEK_AMOUNT_MIN</code>。回测：方案三 35.4% → 38.9%（+3.5pp，单条件最大改善）。</li>
+<li><b>反转价格条件：把 "≤20 元 / &lt;15 元" 改成 "≥20 元"</b><br>
+回测：T-0 + 现价≥20 元 = 57.8% / +1.51%（p&lt;0.001），是开盘买胜率最高的组合（47.5%）。</li>
+<li><b>反转"5日涨幅温和"设定</b><br>
+<code>WEEK_GAIN_CAP=30.0</code> 改成下限（只保留 5日涨幅 &gt; 30%）。回测：T-0 + 5日涨幅&gt;30% = 62.3% / +2.47%（p&lt;0.001），两段稳健（60.3% / 64.5%）。</li>
+<li><b>保留并加强 <code>picks_live_broken</code></b><br>
+这是目前唯一被实盘证明有效的环节。建议把它的剔除信号从"板块破 MA10"扩展到"个股跌破当日均价"。</li>
+<li><b>加一个"次日全A方向"闸门</b><br>
+池子胜率与大盘相关系数 0.77。若能在 T 日尾盘判断次日大盘不涨，直接空仓，避免 11-11~11-16 那段的 -1.5% 到 -4.9% 连续回撤。</li>
+</ol>
+</div>
+
+<div class="card">
+<h3>最推荐的替代方案（回测数据）</h3>
+<p><b>首选（稳健性最好）：T-0 当日涨停 + 5日涨幅 &gt; 30% + 偏离5日线 ≥ 15%</b><br>
+271 只样本，胜率 <b>64.2%</b>，均收益 <b>+2.76%</b>，p&lt;0.001；
+前半段 64.1%（n=145）、后半段 64.3%（n=126）——<b>两段几乎完全相同，是本轮唯一"稳"的组合</b>。日均约 5~6 只，可直接实盘。</p>
+<p><b>备选（收益更高但样本小）：T-0 + 5日涨幅 &gt; 30% + 板块破 MA10</b><br>
+144 只，胜率 <b>63.9%</b>，均收益 <b>+3.15%</b>，中位 +4.98%，p=0.001；前 57.1% / 后 68.2%（后半段更好）。日均约 3 只。</p>
+<p class="note"><b>注意：网格搜索的最优格（n=93，75.3%）不要用。</b>它是"5日涨幅&gt;20% + 成交额&lt;2亿 + 偏离5日线≥15%"，
+虽然胜率 75.3%，但前半段 84.0% / 后半段 65.1%，<b>衰减 19pp</b>，是过拟合的典型特征。选修正方案时优先看两段一致性，不看总体最高值。</p>
+</div>
+
+<hr>
+<p style="color:#6b7280;font-size:12.5px">
+数据来源：东财涨停池 <code>push2ex.eastmoney.com/getTopicZTPool</code>（2026-10-29 起有历史，之前用日K自算涨停）、
+同花顺日K <code>d.10jqka.com.cn/v6/line/hs_&#123;code&#125;/01/2026.js</code>、
+同花顺板块指数 <code>d.10jqka.com.cn/v6/line/bk_&#123;code&#125;/01/2026.js</code>、
+新浪行情 <code>quotes.sina.cn</code>（补 2026-11-18）。<br>
+复现脚本：<code>C:/dsh-workspace/stock_verify/</code>（s1_pools.py 涨停池 → s3c_board_index.py 板块指数 →
+s5_klines_all.py 全市场日K → s6_candidates.py 候选构建 → s9_report.py / s10_extra.py 统计 → s11_final.py 报告）。<br>
+样本外提醒：本验证窗口（2026-09-01~11-17）全A等权均跌 -0.34%/日，属下行市。上行市中多头策略的绝对胜率会整体上移，
+但<b>池子之间的相对排序（方案三最差、T-0 最好）预计不变</b>。
+</p>
+
+</div></body></html>

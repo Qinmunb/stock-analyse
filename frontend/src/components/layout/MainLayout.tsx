@@ -20,8 +20,8 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
       <main className="app-main">{children}</main>
       <footer className="site-foot">
         <span>
-          盘前<em>.</em>
-          <small>PRE-MARKET TERMINAL</small>
+          覃花顺<em>.</em>
+          <small>THS TERMINAL</small>
         </span>
         <span className="muted">数据仅供研究参考，不构成投资建议</span>
       </footer>

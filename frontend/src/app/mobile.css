@@ -1,0 +1,83 @@
+@media (max-width: 820px) {
+  html {
+    --mobile-header-h: calc(var(--nav-h) + env(safe-area-inset-top, 0px));
+    scroll-padding-top: calc(var(--mobile-header-h) + 40px);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  .app-shell,
+  .auth {
+    min-height: 100svh;
+  }
+
+  html[data-theme] .nav {
+    height: var(--mobile-header-h);
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  html[data-theme] .tape {
+    top: var(--mobile-header-h);
+  }
+
+  html[data-theme] .nav-inner,
+  html[data-theme] .page-wrap {
+    padding-left: max(14px, env(safe-area-inset-left, 0px));
+    padding-right: max(14px, env(safe-area-inset-right, 0px));
+  }
+
+  .bnav {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .me-sheet {
+    max-height: calc(100svh - env(safe-area-inset-top, 0px) - 12px);
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  html[data-theme] .auth-panel {
+    padding-top: max(24px, env(safe-area-inset-top, 0px));
+    padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 700px) {
+  html[data-theme="ths"] .mw-rows-head,
+  html[data-theme="ths"] .mw-row {
+    grid-template-columns: minmax(0, 1fr) 64px 74px 30px;
+    grid-template-areas: none;
+    gap: 4px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  html[data-theme="ths"] .mw-row .mw-c-name,
+  html[data-theme="ths"] .mw-row .mw-c-price,
+  html[data-theme="ths"] .mw-row .mw-c-pct,
+  html[data-theme="ths"] .mw-row .mw-c-tools {
+    grid-area: auto;
+  }
+
+  html[data-theme="ths"] .mw-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  html[data-theme="ths"] .mw-head-right {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  html[data-theme="ths"] .mw-row .mw-c-price { font-size: 15px; }
+  html[data-theme="ths"] .mw-row .mw-c-pct b { font-size: 16px; }
+  html[data-theme="ths"] .mw-tool { width: 30px; height: 40px; }
+  html[data-theme="ths"] .auth-brand { display: none; }
+}

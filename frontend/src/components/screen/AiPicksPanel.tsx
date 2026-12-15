@@ -85,7 +85,7 @@ async function readJson<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-export default function AiPicksPanel({ onCount }: { onCount?: (n: number) => void }) {
+export default function AiPicksPanel({ onCount, intraday = false }: { onCount?: (n: number) => void; intraday?: boolean }) {
   const [payload, setPayload] = useState<AiPayload>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -191,8 +191,9 @@ export default function AiPicksPanel({ onCount }: { onCount?: (n: number) => voi
 
   return (
     <div className="ai-picks">
+      {intraday && <p className="data-note">此处保留盘后 AI 批次与历史验证，盘中预筛不会生成或验证 AI 收盘批次。</p>}
       <div className="ai-picks-bar">
-        <button type="button" className="primary-btn" onClick={run} disabled={busy}>
+        <button type="button" className="primary-btn" onClick={run} disabled={busy || intraday}>
           <Sparkles className={busy ? "spin" : ""} />
           {busy ? "AI 分析中…" : "让 AI 从条件池选 5 只"}
         </button>
@@ -254,7 +255,7 @@ export default function AiPicksPanel({ onCount }: { onCount?: (n: number) => voi
 
       {!latest && !busy && (
         <p className="data-note">
-          还没有 AI 精选记录。点上面按钮：后端会取盘后三套口径的并集作为条件池，
+          还没有 AI 精选记录。点上面按钮：后端会取盘后四套口径的并集作为条件池，
           交给模型挑出次日买入风险收益比最佳的 5 只，并自动加入自选；
           下一个交易日跑盘后扫描时自动对账，正确率在这里累计。
         </p>
@@ -325,17 +326,18 @@ export default function AiPicksPanel({ onCount }: { onCount?: (n: number) => voi
       )}
 
       {payload.batches.length > 1 && (
-        <ul className="ai-history">
-          {payload.batches.slice(1).map((b) => (
-            <li key={b.trade_date}>
-              <span>{b.trade_date}</span>
-              <span>{b.picks.length} 只</span>
-              <span>
-                {b.validation ? `${b.validation.correct}/${b.validation.evaluated} · ${b.validation.accuracy}%` : "待验证"}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <section className="ai-history-section" aria-label="历史验证记录">
+          <div className="ai-history-heading"><b>历史验证</b><span>左右滑动查看 · {payload.batches.length - 1} 批</span></div>
+          <ul className="ai-history" tabIndex={0} aria-label="横向滚动的历史验证批次">
+            {payload.batches.slice(1).map((b) => (
+              <li key={b.trade_date}>
+                <time>{b.trade_date}</time>
+                <b>{b.validation ? b.validation.accuracy + "%" : "待验证"}</b>
+                <span>{b.validation ? "正确 " + b.validation.correct + " / " + b.validation.evaluated + " 只" : "入选 " + b.picks.length + " 只"}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <p className="data-note">

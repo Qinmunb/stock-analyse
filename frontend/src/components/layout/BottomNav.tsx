@@ -20,7 +20,7 @@ import { useInstallPrompt } from "@/hooks/useInstallPrompt";
 // 选中态是强调色 + 一条短横线 + 字重，三重编码，不靠颜色单独表意。
 
 const TABS = [
-  { href: "/", label: "盘前", icon: NotebookPen },
+  { href: "/", label: "首页", icon: NotebookPen },
   { href: "/watchlist", label: "自选", icon: Bookmark },
   { href: "/screen", label: "筛选", icon: SlidersHorizontal },
   { href: "/sectors", label: "板块", icon: LayoutGrid },
@@ -71,8 +71,8 @@ function MeSheet({ onClose }: { onClose: () => void }) {
       <div className="me-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="me-head">
           <span className="me-brand">
-            盘前<em>.</em>
-            <small>PRE-MARKET TERMINAL</small>
+            覃花顺<em>.</em>
+            <small>THS TERMINAL</small>
           </span>
           <button type="button" className="me-close" onClick={onClose} aria-label="关闭">
             <X />

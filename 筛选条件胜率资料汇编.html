@@ -1,0 +1,84 @@
+<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>筛选条件胜率资料汇编</title><style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2128;--bd:#30363d;--fg:#e6edf3;--muted:#8b949e;
+--accent:#58a6ff;--red:#f85149;--green:#3fb950;--yellow:#d29922;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Segoe UI","Noto Sans SC",sans-serif;
+font-size:15px;line-height:1.75}
+.wrap{max-width:1080px;margin:0 auto;padding:40px 28px 80px}
+h1{font-size:28px;margin:0 0 6px;background:linear-gradient(90deg,#58a6ff,#a371f7);-webkit-background-clip:text;
+-webkit-text-fill-color:transparent;background-clip:text}
+h2{font-size:21px;margin:38px 0 14px;padding-left:11px;border-left:4px solid var(--accent)}
+h3{font-size:17px;margin:26px 0 10px;color:var(--accent)}
+p{margin:10px 0}
+blockquote{margin:14px 0;padding:12px 16px;background:var(--panel);border-left:3px solid var(--accent);
+border-radius:6px;color:var(--muted);font-size:13.5px;line-height:1.7}
+blockquote p{margin:3px 0}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:var(--panel);
+border-radius:8px;overflow:hidden}
+th{background:var(--panel2);color:var(--fg);font-weight:600;text-align:left;padding:9px 12px;
+border-bottom:2px solid var(--bd);white-space:nowrap}
+td{padding:8px 12px;border-bottom:1px solid var(--bd);vertical-align:top}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:#1c2128}
+tbody tr:nth-child(even) td{background:rgba(255,255,255,.015)}
+code{background:var(--panel2);padding:1.5px 6px;border-radius:4px;font-size:12.5px;color:#ffa657;
+font-family:"JetBrains Mono",Consolas,monospace}
+strong{color:#fff;font-weight:600}
+ul,ol{padding-left:24px;margin:10px 0}
+li{margin:6px 0}
+hr{border:none;border-top:1px solid var(--bd);margin:40px 0}
+.num-pos{color:var(--green)} .num-neg{color:var(--red)}
+.card{background:var(--panel);border:1px solid var(--bd);border-radius:10px;padding:18px 22px;margin:18px 0}
+.card h3{margin-top:0}
+.tag{display:inline-block;padding:1px 8px;border-radius:20px;font-size:12px;margin-right:6px}
+.tag.good{background:rgba(63,185,80,.15);color:var(--green);border:1px solid rgba(63,185,80,.4)}
+.tag.bad{background:rgba(248,81,73,.15);color:var(--red);border:1px solid rgba(248,81,73,.4)}
+</style></head><body><div class='wrap'><h1>筛选条件胜率资料汇编</h1>
+<blockquote><p><strong>口径声明（全部表格统一）</strong></p><p>- 买入：T 日<strong>收盘</strong>买入；卖出：T+1 日<strong>收盘</strong>卖出（与系统线上验证口径一致）</p><p>- 判对标准：次日涨幅 <strong>&gt; 0</strong>；<strong>平盘算错</strong>；停牌不计入</p><p>- <strong>逐笔胜率</strong>：按每一笔交易统计（同一天同一形态的多只股票各算一笔）</p><p>- <strong>日等权胜率</strong>：每个交易日算一票，当天所有入选股票先取平均——这是组合的真实感受</p><p>- 本文所有数字均可用 <code>C:/dsh-workspace/stock_verify/s52_dossier.py</code> 复现</p></blockquote>
+<hr/>
+<h2>一、总览：各条件胜率一览</h2>
+<p>两个股票池完全不同，不能混着看：</p>
+<table><thead><tr><th>池</th><th>定义</th><th>样本</th><th>交易日</th><th>区间</th></tr></thead><tbody><tr><td><strong>A 涨停池候选</strong></td><td>近 5 日内出现过涨停的全部个股</td><td>12,964 笔 / 1,577 只</td><td>54 天</td><td>2026-09-01 ~ 11-23</td></tr><tr><td><strong>B 超跌池</strong></td><td>近 5 日累计跌幅 ≥15% 的全部个股</td><td>26,495 笔 / 3,877 只</td><td>180 天</td><td>2026-03-02 ~ 11-23</td></tr></tbody></table>
+<h3>1.1 A 池（涨停池候选）基准</h3>
+<table><thead><tr><th>指标</th><th>数值</th></tr></thead><tbody><tr><td>样本</td><td>12964 笔（1577 只，日均 240 只）</td></tr><tr><td>逐笔胜率</td><td><strong>42.51%</strong></td></tr><tr><td>逐笔均收益</td><td><span class="num-neg">-0.39%</span></td></tr><tr><td>中位收益</td><td><span class="num-neg">-0.82%</span></td></tr><tr><td>日等权胜率</td><td>42.56%</td></tr><tr><td>次日开盘买口径胜率</td><td>36.48%（均 <span class="num-neg">-0.31%</span>）</td></tr></tbody></table>
+<blockquote><p>这是<strong>下跌市</strong>：同期这个池子整体只有 42.5% 的次日胜率、平均亏 0.39%。任何策略要证明有效，必须显著高于这条线。</p></blockquote>
+<h3>1.2 全部条件横向对照（A 池）</h3>
+<table><thead><tr><th>条件</th><th>笔数</th><th>胜率</th><th>均收益</th><th>中位</th><th>日等权胜率</th><th>次日开盘买胜率</th></tr></thead><tbody><tr><td>①仅五日内涨停</td><td>12964</td><td><strong>42.51%</strong></td><td><span class="num-neg">-0.39%</span></td><td><span class="num-neg">-0.82%</span></td><td>42.56%</td><td>36.48%</td></tr><tr><td>②+3日回调≥-10%</td><td>11931</td><td><strong>43.01%</strong></td><td><span class="num-neg">-0.29%</span></td><td><span class="num-neg">-0.76%</span></td><td>43.00%</td><td>37.40%</td></tr><tr><td>方案一 · 三条件（板块）</td><td>3820</td><td><strong>40.18%</strong></td><td><span class="num-neg">-0.53%</span></td><td><span class="num-neg">-1.02%</span></td><td>37.97%</td><td>40.24%</td></tr><tr><td>方案二 · 四条件（已下线）</td><td>1502</td><td><strong>35.49%</strong></td><td><span class="num-neg">-0.94%</span></td><td><span class="num-neg">-1.50%</span></td><td>34.91%</td><td>34.69%</td></tr><tr><td>方案三 · 强势加速（现行） ★</td><td>270</td><td><strong>64.44%</strong></td><td><span class="num-pos">+2.95%</span></td><td><span class="num-pos">+4.62%</span></td><td>62.80%</td><td>64.81%</td></tr><tr><td>二条件 · 强势封板（现行） ★</td><td>341</td><td><strong>63.64%</strong></td><td><span class="num-pos">+2.79%</span></td><td><span class="num-pos">+3.62%</span></td><td>64.33%</td><td>61.58%</td></tr><tr><td>三条件 · 封板连板（现行） ★</td><td>287</td><td><strong>64.81%</strong></td><td><span class="num-pos">+2.89%</span></td><td><span class="num-pos">+4.07%</span></td><td>67.67%</td><td>62.37%</td></tr><tr><td>加速+高开&gt;3% ★</td><td>204</td><td><strong>66.67%</strong></td><td><span class="num-pos">+3.33%</span></td><td><span class="num-pos">+5.46%</span></td><td>68.01%</td><td>65.20%</td></tr><tr><td>加速+高开&gt;3%+连板≥2 ★</td><td>193</td><td><strong>67.36%</strong></td><td><span class="num-pos">+3.41%</span></td><td><span class="num-pos">+5.72%</span></td><td>68.85%</td><td>66.84%</td></tr></tbody></table>
+<blockquote><p>★ = 逐笔胜率 ≥60%。注意：<strong>只有「强势加速 / 封板」这一族能过 60%，而方案一（板块）、方案二（四条件）都在 40% 以下，是负 alpha。</strong></p></blockquote>
+<h2>二、重点：加速类条件（含之前的「强势加速」）</h2>
+<h3>2.1 三个加速口径的定义与表现</h3>
+<table><thead><tr><th>口径</th><th>定义（全部 AND）</th><th>笔数</th><th>胜率</th><th>均收益</th><th>中位</th><th>日等权胜率</th><th>p 值</th></tr></thead><tbody><tr><td>强势加速</td><td>① 当日涨停(T-0) ② 5日累计涨幅&gt;30% ③ 收盘偏离5日均线≥15%</td><td>270</td><td><strong>64.44%</strong></td><td><span class="num-pos">+2.95%</span></td><td><span class="num-pos">+4.62%</span></td><td>62.80%</td><td>0.0</td></tr><tr><td>二条件封板</td><td>① 5日累计涨幅&gt;30% ② T日收盘封板（收盘=当日最高）</td><td>341</td><td><strong>63.64%</strong></td><td><span class="num-pos">+2.79%</span></td><td><span class="num-pos">+3.62%</span></td><td>64.33%</td><td>0.0</td></tr><tr><td>三条件封板连板</td><td>① 5日涨幅&gt;30% ② T日收盘封板 ③ 连板≥2</td><td>287</td><td><strong>64.81%</strong></td><td><span class="num-pos">+2.89%</span></td><td><span class="num-pos">+4.07%</span></td><td>67.67%</td><td>0.0</td></tr></tbody></table>
+<h3>2.2 加速 + 高开（更严）</h3>
+<table><thead><tr><th>口径</th><th>笔数</th><th>胜率</th><th>均收益</th><th>中位</th><th>日等权胜率</th></tr></thead><tbody><tr><td>加速+高开&gt;3%</td><td>204</td><td><strong>66.67%</strong></td><td><span class="num-pos">+3.33%</span></td><td><span class="num-pos">+5.46%</span></td><td>68.01%</td></tr><tr><td>加速+高开&gt;3%+连板≥2</td><td>193</td><td><strong>67.36%</strong></td><td><span class="num-pos">+3.41%</span></td><td><span class="num-pos">+5.72%</span></td><td>68.85%</td></tr></tbody></table>
+<blockquote><p>⚠️ 这里的高开&gt;3% 是 <strong>T 日（出信号当天）开盘涨幅</strong>，不是次日。不是未来函数，但也意味着<strong>当天开盘就得追</strong>，不适用于纯盘后选股。</p></blockquote>
+<h3>2.3 剔除一字板后的真实可成交胜率</h3>
+<p>一字板＝开盘涨停且全天封死，<strong>买不到</strong>。剔掉之后才是能真实落地的数字：</p>
+<table><thead><tr><th>口径</th><th>含一字板</th><th>剔一字板</th></tr></thead><tbody><tr><td>二条件封板</td><td>341 笔 / 63.64%</td><td>277 笔 / <strong>59.93%</strong>（均 <span class="num-pos">+2.20%</span>）</td></tr><tr><td>三条件封板连板</td><td>287 笔 / 64.81%</td><td>225 笔 / <strong>60.44%</strong>（均 <span class="num-pos">+2.22%</span>）</td></tr></tbody></table>
+<blockquote><p><strong>这是最关键的一条</strong>：含一字板的 63~65% 里，有相当一部分是「开盘就封死、根本买不进」。剔掉后二条件 59.9%、三条件 60.4% —— 仍然有效，但要按 60% 而不是 65% 来预期。</p></blockquote>
+<h3>2.4 强势加速 · 分窗口稳定性</h3>
+<table><thead><tr><th>窗口</th><th>笔数</th><th>胜率</th><th>均收益</th></tr></thead><tbody><tr><td>全窗口（09-01~11-23）</td><td>271</td><td><strong>64.58%</strong></td><td><span class="num-pos">+2.94%</span></td></tr><tr><td>最近 10 个交易日</td><td>36</td><td><strong>63.89%</strong></td><td><span class="num-pos">+3.01%</span></td></tr><tr><td>最近 20 个交易日</td><td>76</td><td><strong>64.47%</strong></td><td><span class="num-pos">+3.34%</span></td></tr><tr><td>最近十天（11-10 起）</td><td>36</td><td><strong>63.89%</strong></td><td><span class="num-pos">+3.01%</span></td></tr><tr><td>第一段（09-01~11-17）</td><td>262</td><td><strong>64.50%</strong></td><td><span class="num-pos">+2.84%</span></td></tr></tbody></table>
+<blockquote><p>强势加速在<strong>所有窗口都稳定在 63~65%</strong>，是这批条件里唯一经得起切窗检验的。</p></blockquote>
+<h2>三、为什么「隔日追买」是胜率杀手：距涨停天数分层</h2>
+<table><thead><tr><th>距涨停</th><th>笔数</th><th>胜率</th><th>均收益</th><th>中位</th><th>日等权胜率</th></tr></thead><tbody><tr><td>T-0（当日涨停）</td><td>3205</td><td><strong>52.89%</strong></td><td><span class="num-pos">+1.19%</span></td><td><span class="num-pos">+0.57%</span></td><td>52.66%</td></tr><tr><td>T-1</td><td>2570</td><td><strong>36.19%</strong></td><td><span class="num-neg">-1.23%</span></td><td><span class="num-neg">-1.54%</span></td><td>35.35%</td></tr><tr><td>T-2</td><td>2482</td><td><strong>41.26%</strong></td><td><span class="num-neg">-0.74%</span></td><td><span class="num-neg">-0.84%</span></td><td>38.76%</td></tr><tr><td>T-3</td><td>2398</td><td><strong>35.36%</strong></td><td><span class="num-neg">-1.21%</span></td><td><span class="num-neg">-1.39%</span></td><td>36.66%</td></tr><tr><td>T-4</td><td>2309</td><td><strong>43.92%</strong></td><td><span class="num-neg">-0.40%</span></td><td><span class="num-neg">-0.57%</span></td><td>42.01%</td></tr></tbody></table>
+<blockquote><p>只有 <strong>T-0 当日涨停</strong> 有正期望（52.9% / +1.19%）；T-1 最差（36.2% / -1.23%）。而方案一/方案二里 <strong>78% 的票是 T-1~T-4 隔日追买</strong>，这就是它们胜率崩塌的根本原因。</p></blockquote>
+<h2>四、已证伪的条件（留档，避免重复踩坑）</h2>
+<table><thead><tr><th>条件</th><th>笔数</th><th>胜率</th><th>均收益</th><th>结论</th></tr></thead><tbody><tr><td>方案一 · 三条件（板块）</td><td>3820</td><td>40.18%</td><td><span class="num-neg">-0.53%</span></td><td>板块 MA10 条件是负贡献</td></tr><tr><td>方案二 · 四条件（已下线）</td><td>1502</td><td>35.49%</td><td><span class="num-neg">-0.94%</span></td><td>三个附加条件全部负贡献</td></tr></tbody></table>
+<blockquote><p>方案一（三条件·板块口径）逐笔 40.2%、方案二（四条件）35.5%，都<strong>低于不筛选的 42.5%</strong>。两者已于 2026-11 从系统中下线/改造。</p></blockquote>
+<h2>五、B 池：超跌相关条件</h2>
+<h3>5.1 超跌本身（负 alpha，越深越差）</h3>
+<table><thead><tr><th>条件</th><th>笔数</th><th>天数</th><th>T+1 胜率</th><th>T+1 均收益</th><th>T+2 胜率/均</th><th>T+3 胜率/均</th></tr></thead><tbody><tr><td>超跌 ch5≤-15（池全体）</td><td>26495</td><td>180</td><td>47.88%</td><td><span class="num-neg">-0.20%</span></td><td>44.90% / <span class="num-neg">-0.46%</span></td><td>43.10% / <span class="num-neg">-0.77%</span></td></tr><tr><td>超跌 ch5≤-25</td><td>2789</td><td>158</td><td>44.85%</td><td><span class="num-neg">-0.38%</span></td><td>45.50% / <span class="num-neg">-0.22%</span></td><td>42.80% / <span class="num-neg">-0.54%</span></td></tr><tr><td>超跌 ch5≤-30</td><td>840</td><td>117</td><td>46.19%</td><td><span class="num-neg">-0.03%</span></td><td>47.70% / <span class="num-pos">+0.21%</span></td><td>44.50% / <span class="num-neg">-0.42%</span></td></tr></tbody></table>
+<h3>5.2 量比：超跌池里唯一有效的选股因子（倒 U 型）</h3>
+<table><thead><tr><th>量比区间</th><th>笔数</th><th>T+1 胜率</th><th>T+1 均收益</th><th>T+2 胜率</th><th>T+2 均收益</th><th>T+3 胜率</th></tr></thead><tbody><tr><td>量比 0.0~0.5</td><td>1507</td><td>39.22%</td><td><span class="num-neg">-1.30%</span></td><td>39.40%</td><td><span class="num-neg">-1.88%</span></td><td>38.40%</td></tr><tr><td>量比 0.5~0.8</td><td>9433</td><td>42.99%</td><td><span class="num-neg">-0.75%</span></td><td>41.80%</td><td><span class="num-neg">-1.00%</span></td><td>39.80%</td></tr><tr><td>量比 0.8~1.0</td><td>6087</td><td>48.78%</td><td><span class="num-neg">-0.20%</span></td><td>44.30%</td><td><span class="num-neg">-0.55%</span></td><td>43.10%</td></tr><tr><td>量比 1.0~1.5 ★</td><td>7130</td><td>54.18%</td><td><span class="num-pos">+0.60%</span></td><td>49.30%</td><td><span class="num-pos">+0.42%</span></td><td>47.60%</td></tr><tr><td>量比 1.5~2.0 ★</td><td>1550</td><td>56.00%</td><td><span class="num-pos">+0.82%</span></td><td>53.10%</td><td><span class="num-pos">+0.95%</span></td><td>49.60%</td></tr><tr><td>量比 2.0~3.0</td><td>500</td><td>47.00%</td><td><span class="num-neg">-0.21%</span></td><td>44.40%</td><td><span class="num-neg">-0.62%</span></td><td>42.80%</td></tr><tr><td>量比 3.0~99.0</td><td>284</td><td>36.62%</td><td><span class="num-neg">-1.39%</span></td><td>38.60%</td><td><span class="num-neg">-1.44%</span></td><td>39.70%</td></tr></tbody></table>
+<blockquote><p>缩量（&lt;0.5 倍）39.2%、爆量（≥3 倍）36.6%，只有<strong>温和放量 1.0~2.0 倍</strong>是正的（54~56%）。倒 U 形态清晰。</p></blockquote>
+<h3>5.3 两个超跌组合</h3>
+<table><thead><tr><th>组合</th><th>笔数</th><th>天数</th><th>T+1 胜率/均</th><th>T+2 胜率/均</th><th>评价</th></tr></thead><tbody><tr><td>暴跌日+超跌+放量+收红</td><td>78</td><td>19</td><td>51.28% / <span class="num-pos">+1.67%</span></td><td>57.30% / <span class="num-pos">+3.31%</span></td><td>日等权 T+2 <span class="num-pos">+1.93%</span>，一年仅 19 天</td></tr><tr><td>暴跌日+超跌+放量+收红≥3%</td><td>31</td><td>10</td><td>67.74% / <span class="num-pos">+4.04%</span></td><td>71.40% / <span class="num-pos">+6.36%</span></td><td>样本仅 31 笔/10 天，靠 2 天撑起</td></tr><tr><td>原提案：跌20%+换手10%+额5亿</td><td>2378</td><td>147</td><td>44.79% / <span class="num-neg">-0.25%</span></td><td>42.20% / <span class="num-neg">-0.67%</span></td><td>用户原假设，负 alpha 已证伪</td></tr><tr><td>暴跌日 超跌池全体</td><td>9230</td><td>33</td><td>56.78% / <span class="num-pos">+0.18%</span></td><td>53.20% / <span class="num-pos">+1.11%</span></td><td>纯择时 beta，非选股</td></tr></tbody></table>
+<hr/>
+<h2>六、结论与使用建议</h2>
+<ol><li><strong>能用的只有「加速/封板」这一族</strong>：强势加速 64.4%、二条件封板 63.6%、三条件封板连板 64.8%；剔除一字板后 59.9% / 60.4%。这是全部条件里唯一稳定过 60% 的。</li></ol>
+<ol><li><strong>方案一（板块）、方案二（四条件）是负 alpha</strong>，40.2% / 35.5%，比不筛选的 42.5% 还低，已在代码里下线。</li></ol>
+<ol><li><strong>隔日追买必败</strong>：T-0 当日涨停 52.9%，T-1 只有 36.2%。任何把票留到第 2 天再买的做法都会把 alpha 吃光。</li></ol>
+<ol><li><strong>超跌方向没有稳定战法</strong>：超跌本身 47.9% 负 alpha；唯一有效的是量比 1~2 倍的温和放量（54~56%），但按日等权只剩 39%，说明收益靠同日共振、难以复制。</li></ol>
+<ol><li><strong>落地必须按 60% 预期，不按 65%</strong>：一字板买不到，这是实盘与回测的最大缺口。</li></ol>
+<ol><li><strong>所有加速类收益的 95% 来自隔夜缺口</strong>：强势加速隔夜缺口 +2.99%/胜率 64.6%，而盘中（T+1 开盘→收盘）只有 +0.04%/41.3%。<strong>必须次日开盘卖，不能等收盘。</strong></li></ol>
+<hr/>
+<p>*数据来源：<code>data/features.json</code>（A 池）、<code>data/superdrop.json</code>（B 池）、<code>data/scheme_wins.json</code>（分窗口）；复现脚本 <code>s52_dossier.py</code>。*</p></div></body></html>

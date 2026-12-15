@@ -2,9 +2,10 @@
  * 多主题系统 · 核心定义
  * ------------------------------------------------------------
  * 背景：全站此前只有一套「黑金终端」配色，深色 + 发丝线网格 + 衬线刊头，
- * 长时间盯盘审美疲劳。现在默认走「墨雾 mist」：冷灰纸面、靛蓝强调、
- * 软卡材料（圆角 + 柔和投影 + 真间距）、无衬线展示体；
- * 原来的黑金与其它几套配色保留在切换器里，可手动锁定（localStorage 全站生效）。
+ * 长时间盯盘审美疲劳。现在默认走「同花顺 ths」：红顶栏、白卡、红涨绿跌、
+ * 无衬线展示体，与手机端 App 同一套色值（mobile/src/theme.ts 的 T 常量）；
+ * 其余几套配色（墨雾 / 黑金 / 星空紫 / 珍珠白 / 深海蓝 / 晨樱粉）保留在切换器里，
+ * 可手动锁定（localStorage 全站生效）。
  *
  * 三处协作：
  *   1. layout.tsx 里的内联脚本 —— 首帧前把 data-theme 写到 <html> 上，
@@ -19,7 +20,7 @@
 
 export const THEME_STORAGE_KEY = "pm.theme";
 
-export type ThemeId = "mist" | "aurum" | "starry" | "pearl" | "lagoon" | "sakura";
+export type ThemeId = "ths" | "mist" | "aurum" | "starry" | "pearl" | "lagoon" | "sakura";
 
 export interface ThemeMeta {
   id: ThemeId;
@@ -33,6 +34,13 @@ export interface ThemeMeta {
 }
 
 export const THEMES: ThemeMeta[] = [
+  {
+    id: "ths",
+    name: "覃花顺",
+    hint: "红顶栏白卡，App 同一套",
+    swatch: ["#f5f5f5", "#f12f37"],
+    dark: false,
+  },
   {
     id: "mist",
     name: "墨雾",
@@ -77,11 +85,11 @@ export const THEMES: ThemeMeta[] = [
   },
 ];
 
-/** 页面 → 主题的覆盖表。全站默认走 DEFAULT_THEME（墨雾），
+/** 页面 → 主题的覆盖表。全站默认走 DEFAULT_THEME（同花顺），
  *  想让某个页面换气质时在这里加一条即可（auto / 「跟随页面」读的就是它）。 */
 export const PAGE_THEMES: Record<string, ThemeId> = {};
 
-export const DEFAULT_THEME: ThemeId = "mist";
+export const DEFAULT_THEME: ThemeId = "ths";
 
 export function pageTheme(pathname: string): ThemeId {
   return PAGE_THEMES[pathname] ?? DEFAULT_THEME;

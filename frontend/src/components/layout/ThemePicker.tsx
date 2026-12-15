@@ -94,7 +94,7 @@ export default function ThemePicker({ variant = "nav" }: { variant?: "nav" | "fl
               <i style={{ background: THEMES[4].swatch[1] }} />
             </span>
             <span className="tp-opt-text">
-              <b>默认 · 墨雾</b>
+              <b>默认 · 覃花顺</b>
               <small>不锁定，全站统一</small>
             </span>
             {saved === "auto" && <Check className="tp-check" aria-hidden />}

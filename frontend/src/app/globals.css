@@ -1,10 +1,12 @@
 @import "tailwindcss";
 
 /* ============================================================
-   盘前作战台 · 编辑部金融终端
-   Editorial Finance Terminal — 杂志排版 × 黄金终端 · 非对称网格 · 噪点质感
-   参考：AURUM 股票网站设计
-   色义：红涨绿跌（A 股口径），金为强调
+   覃花顺 · THS Terminal
+   默认主题 ths（同花顺）：红顶栏 + 白卡 + 红涨绿跌，App 同一套色板。
+   旧 5 套主题（aurum / mist / starry / pearl / lagoon / sakura）保留在
+   顶栏「配色」切换器里，走各自的变量块；结构性差异集中在文件末尾的
+   html[data-theme="ths"] 覆盖层。
+   色义：红涨绿跌（A 股口径），品牌红为强调
    ============================================================ */
 
 :root {
@@ -111,7 +113,80 @@
    红涨绿跌的口径在任何主题下都不变。
    ============================================================ */
 
-/* ---------- 墨雾 · mist：冷灰纸面 + 靛蓝强调 + 软卡（全站默认） ---------- */
+/* ---------- 同花顺 · ths：红顶栏 + 白卡 + 红涨绿跌（全站默认） ----------
+   色值取自手机端实测（`mobile/src/theme.ts` 的 T 常量），与原生 App 同源：
+     品牌红 #f12f37（顶栏 / 主按钮 / 选中态）
+     涨 #ff2536、跌 #009900、主文字 #323232、次级 #666、三级 #999
+     页面底 #f5f5f5、卡片 #ffffff、分割线 #efefef / #e2e2e2
+   材料是「白卡 + 细边」而不是「发丝线网格」：格子之间留 8px 真间距，
+   每格自己带 1px 描边与 6px 圆角，投影几乎不要（同花顺不用投影分层）。
+   强调色变量仍叫 --gold（全站几百处引用），值换成品红。 */
+[data-theme="ths"] {
+  --bg: #f5f5f5;
+  --bg-soft: #f0f0f0;
+  --panel: #ffffff;
+  --panel2: #fafafa;
+  --panel-deep: #f5f5f5;
+  --ink: #323232;
+  --ink-dim: #666666;
+  --ink-faint: #999999;
+  --ink-rgb: 50, 50, 50;
+  --gold: #f12f37;
+  --gold-bright: #d9262e;
+  --accent-rgb: 241, 47, 55;
+  --accent-contrast: #ffffff;
+  --up: #ff2536;
+  --down: #009900;
+  --up-rgb: 255, 37, 54;
+  --down-rgb: 0, 153, 0;
+  --up-contrast: #ffffff;
+  --down-contrast: #ffffff;
+  --line: rgba(var(--accent-rgb), .22);
+  --line-soft: rgba(50, 50, 50, .1);
+  --nav-bg: #f12f37;
+  --scrollbar: #dcdcdc;
+  --shimmer: #efefef;
+  --chart-bg: #ffffff;
+  --placeholder: #bbbbbb;
+  --noise-o: 0;
+  /* 分区色：同花顺用蓝 / 紫 / 绿 / 橙做功能入口，红只留给「涨」与「品牌」 */
+  --c-news: #2477e8;
+  --c-news-rgb: 36, 119, 232;
+  --c-verdict: #8a6bff;
+  --c-verdict-rgb: 138, 107, 255;
+  --c-structure: #00a870;
+  --c-structure-rgb: 0, 168, 112;
+  --c-market: #ff9e19;
+  --c-market-rgb: 255, 158, 25;
+  --c-watch: #f12f37;
+  --c-watch-rgb: 241, 47, 55;
+  --c-broken: #ff2536;
+  --c-ok: #009900;
+  --zone-news-ink: var(--c-news);
+  --zone-verdict-ink: var(--c-verdict);
+  --zone-structure-ink: var(--c-structure);
+  --zone-market-ink: var(--c-market);
+
+  /* 材料：白卡 + 细边，投影几乎为零 */
+  --r-sm: 3px;
+  --r: 6px;
+  --r-lg: 8px;
+  --shadow-1: 0 0 0 1px rgba(50, 50, 50, .04);
+  --shadow-2: 0 6px 20px rgba(0, 0, 0, .12);
+  --grid-gap: 8px;
+  --grid-line: transparent;
+  --cell-line: #efefef;
+
+  /* 排版：全站无衬线（同花顺不用衬线），标题半粗，标签字距收紧 */
+  --serif: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --display-weight: 600;
+  --em-style: normal;
+  --ls-label: .04em;
+  color-scheme: light;
+}
+
+/* ---------- 墨雾 · mist：冷灰纸面 + 靛蓝强调 + 软卡 ---------- */
 [data-theme="mist"] {
   --bg: #f4f6f9;
   --bg-soft: #eef1f5;
@@ -767,6 +842,19 @@ button { cursor: pointer; background: none; border: 0; }
 .news-impact.bearish { border-color: rgba(var(--down-rgb), .4); color: var(--down); }
 .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
+/* ---------- 桌面端新闻密度（2026-12-08） ----------
+   桌面此前没有密度规则：50 条新闻全部带「正文两行 + 展开标签」铺成 2 列，
+   首页被撑到 7700px，02/结论 与 next-strip 被埋在七屏之后。
+   收起态与手机端同口径：只留「序号 + 来源/时间 + 标题（两行封顶）」，
+   正文与展开标签点开才出现。expanded 由组件切掉 .line-clamp-2 判定（:has）；
+   不支持 :has 的浏览器自动退回旧样式（正文两行预览仍可见）。 */
+.news-item:has(.news-content.line-clamp-2) .news-content,
+.news-item:has(.news-content.line-clamp-2) .news-impact { display: none; }
+.news-item:has(.news-content.line-clamp-2) .news-title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.news-more { display: flex; justify-content: center; padding: 18px 24px; border-top: 1px solid var(--line-soft); }
+
 /* ---------- 编辑部表格 ---------- */
 table { width: 100%; border-collapse: collapse; }
 th {
@@ -1202,9 +1290,19 @@ small { font-size: 13.5px; }
 .ai-history li { display: grid; grid-template-columns: 110px 60px 1fr; gap: 12px; font-family: var(--mono); font-size: 13.5px; color: var(--ink-faint); }
 @media (max-width: 700px) {
   .ai-picks { padding: 14px 16px 16px; }
-  .ai-pick { grid-template-columns: minmax(0, 1fr) auto; }
+  /* 窄屏把卡片拆成三行：名称/涨跌幅/信心点 → 理由 → 价格·条件。
+     不能只把列改成 minmax(0,1fr) auto —— 右侧 auto 列会按
+     「9.25 元 · 三条件/强势加速/封板」的 max-content 抢宽度，把名称列压到几十像素，
+     名字被迫一字一行、理由两字一断。用 display:contents 把 main / side 摊平成网格项，
+     条件串单独占满一行，再长的口径串也只在行内折行，不再挤压姓名。 */
+  .ai-pick { grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 10px; align-items: baseline; }
   .ai-pick-idx { display: none; }
-  .ai-conf { grid-column: 2; justify-self: end; }
+  .ai-pick-main, .ai-pick-side { display: contents; }
+  .ai-pick-main b { grid-column: 1; grid-row: 1; flex-wrap: wrap; row-gap: 2px; min-width: 0; }
+  .ai-pick-side .num { grid-column: 2; grid-row: 1; justify-self: end; }
+  .ai-conf { grid-column: 3; grid-row: 1; align-self: center; justify-self: end; }
+  .ai-pick-reason { grid-column: 1 / -1; grid-row: 2; margin-top: 1px; }
+  .ai-pick-side small { grid-column: 1 / -1; grid-row: 3; white-space: normal; }
 }
 
 /* 「板块盘中已破位」这一组：用警示色把它跟正常名单区分开。
@@ -1262,6 +1360,11 @@ small { font-size: 13.5px; }
 .trigger.up { border-color: rgba(var(--up-rgb), .45); color: var(--up); background: rgba(var(--up-rgb), .1); }
 .trigger.down { border-color: rgba(var(--down-rgb), .45); color: var(--down); background: rgba(var(--down-rgb), .1); }
 .trigger.streak { border-color: var(--line); color: var(--gold-bright); background: rgba(var(--accent-rgb), .1); }
+/* 合并池「命中口径」标签：多个并排，用金色系区分共振 */
+.trigger.res { border-color: rgba(var(--accent-rgb), .45); color: var(--gold-bright); background: rgba(var(--accent-rgb), .12); font-size: 12.5px; letter-spacing: .04em; }
+/* 严重异动风险：预警（金）与已触发（红） */
+.trigger.warn { border-color: rgba(var(--accent-rgb), .55); color: var(--gold-bright); background: rgba(var(--accent-rgb), .14); }
+.merged-hits { display: inline-flex; flex-wrap: wrap; gap: 3px; justify-content: flex-end; max-width: 220px; }
 
 .streak-bar { display: inline-flex; align-items: center; gap: 3px; }
 .streak-bar i { width: 5px; height: 14px; background: var(--gold); opacity: .35; }
@@ -1435,7 +1538,7 @@ small { font-size: 13.5px; }
 .auth-logo {
   display: flex;
   /* 关键：不加 flex-wrap，子元素默认不换行，
-     窄屏下「盘前. + PRE-MARKET TERMINAL」这行本身比视口还宽，
+     窄屏下「覃花顺. + THS TERMINAL」这行本身比视口还宽，
      把整个 grid 列撑破 —— 桌面看不出来，手机上右侧直接被裁。 */
   flex-wrap: wrap;
   min-width: 0;
@@ -3996,8 +4099,17 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
 .kline-close:hover { color: var(--ink); border-color: var(--line); }
 .kline-close svg { width: 15px; height: 15px; }
 
+/* 主图 + 右侧五档 并排。五档只在分时/五日挂，K 线模式下本容器只有图表一个孩子，
+   flex:1 会把图表撑满整行，和原来一样。 */
+.kline-body {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
 .kline-svg-wrap {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   /* K 线图底色比面板再深一档：蜡烛要在近黑底上才够亮 */
   background: var(--chart-bg);
@@ -4005,6 +4117,55 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   padding: 6px 0;
 }
 .kline-svg-wrap svg { display: block; }
+
+/* ---- 右侧五档盘口 ----
+   同花顺把卖五→卖一在上、买一→买五在下，中间是现价；
+   这里没有现价那行（现价在头部），所以直接卖五到买五竖排。
+   挂单量用极淡的底纹条，靠右对齐的数字读起来才不乱。 */
+.kline-levels {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  flex: 0 0 108px;
+  padding: 6px 8px;
+  background: var(--chart-bg);
+  border: 1px solid var(--line-soft);
+}
+.kline-level {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 40px;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 0;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.kline-level-name {
+  color: var(--ink-faint);
+  letter-spacing: .04em;
+}
+.kline-level-price {
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.kline-level-price.up { color: var(--up); }
+.kline-level-price.down { color: var(--down); }
+.kline-level-vol {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.kline-levels-src {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-faint);
+  text-align: right;
+}
 
 .kline-legend {
   display: flex;
@@ -4107,6 +4268,11 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   .kline-facts dd { font-size: 14px; }
   .kline-legend { gap: 12px; font-size: 13.5px; }
   .kline-svg-wrap { margin: 0 -16px; border-left: 0; border-right: 0; }
+  /* 窄屏五档不能占掉太多画布宽度：108 → 84，字号也降一档 */
+  .kline-body { gap: 6px; }
+  .kline-levels { flex: 0 0 84px; padding: 4px 6px; }
+  .kline-level { grid-template-columns: 24px minmax(0, 1fr) 34px; font-size: 12px; }
+  .kline-levels-src { font-size: 11px; }
   /* 名称格在手机上要够大，指头点得中 */
   .mw-name-btn { min-height: 40px; justify-content: flex-start; }
 }
@@ -4771,4 +4937,658 @@ td:first-child > .stock-cell + .wab { margin-left: 8px; }
   .brief-stance.down { color: #15803d; }
 }
 
+/* ============================================================
+   同花顺主题 · 结构覆盖层（[data-theme="ths"]）
+   ------------------------------------------------------------
+   上面那一段只换变量；但同花顺不是「换个颜色」，它是另一种版式语言：
+     1) 顶栏是实心品牌红 + 白字，不是半透明磨砂 + 金线；
+     2) 导航是「底部五个页签」，不是顶部胶囊槽；
+     3) 卡片是白底细边小圆角，不是发丝线网格；
+     4) 标题是黑色无衬线中标题，不是衬线大刊头。
+   这三条没法靠变量表达（涉及颜色反转与元素顺序），所以在本层用选择器覆盖。
+   全部规则都带 [data-theme="ths"] 前缀，其它主题不受影响。
+   ============================================================ */
 
+/* ---------- 1. 顶栏层级：红色品牌栏在最上，白色行情带压在它下面 ----------
+   同花顺 App 的第一条永远是红色品牌栏；白底行情带属于「辅助状态」，
+   所以顺序翻过来（nav 在上、tape 在下），两条的 sticky 偏移也要跟着换。 */
+html[data-theme="ths"] .nav { order: -2; top: 0; }
+html[data-theme="ths"] .tape {
+  background: #ffffff;
+  border-bottom: 1px solid #efefef;
+  border-top: 0;
+  order: -1;
+  top: 82px;
+}
+html[data-theme="ths"] .tape-clock { color: var(--ink); }
+html[data-theme="ths"] .tape-date,
+html[data-theme="ths"] .tape-count { color: var(--ink-faint); }
+html[data-theme="ths"] .tape-phase {
+  border-radius: 999px; border-color: #e2e2e2; color: var(--ink-dim);
+}
+html[data-theme="ths"] .tape-phase.on {
+  border-color: rgba(var(--accent-rgb), .35);
+  background: rgba(var(--accent-rgb), .08);
+  color: var(--red-deep, #d9262e);
+}
+html[data-theme="ths"] .tape-phase.on i { background: var(--gold); }
+html[data-theme="ths"] .tape-track > span { color: var(--ink-dim); }
+html[data-theme="ths"] .tape-track > span b { color: var(--ink); }
+html[data-theme="ths"] .tape-track > span em { color: inherit; }
+html[data-theme="ths"] .tape-health { color: var(--ink-faint); }
+
+/* ---------- 2. 主顶栏：品牌红实底 + 白字（同花顺首页那条红栏） ---------- */
+html[data-theme="ths"] .nav {
+  background: #f12f37;
+  border-bottom: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+html[data-theme="ths"] .brand { color: #ffffff; font-family: var(--sans); font-size: 21px; letter-spacing: .02em; }
+html[data-theme="ths"] .brand em { color: #ffffff; opacity: .9; }
+html[data-theme="ths"] .brand small { color: rgba(255, 255, 255, .72); font-size: 12px; letter-spacing: .08em; }
+html[data-theme="ths"] .brand-mark {
+  width: 30px; height: 30px; border: 0; border-radius: 8px;
+  background: rgba(255, 255, 255, .2); color: #ffffff; font-size: 15px;
+}
+/* 导航项：红底上的白色胶囊——选中项反白，其余半透明白字 */
+html[data-theme="ths"] .nav-links {
+  background: rgba(255, 255, 255, .16);
+  border: 0;
+  border-radius: 999px;
+  padding: 4px;
+}
+html[data-theme="ths"] .nav-link {
+  color: rgba(255, 255, 255, .82);
+  border-radius: 999px;
+  font-size: 14.5px;
+}
+html[data-theme="ths"] .nav-link:hover { color: #ffffff; background: rgba(255, 255, 255, .14); }
+html[data-theme="ths"] .nav-link.active {
+  background: #ffffff;
+  color: #e01f28;
+  font-weight: 600;
+  box-shadow: none;
+}
+html[data-theme="ths"] .nav-cta {
+  background: #ffffff; color: #e01f28; box-shadow: none;
+}
+html[data-theme="ths"] .nav-cta:hover { background: rgba(255, 255, 255, .88); }
+html[data-theme="ths"] .nav-icon {
+  border-color: rgba(255, 255, 255, .34); color: #ffffff;
+}
+html[data-theme="ths"] .nav-icon:hover {
+  color: #ffffff; border-color: #ffffff; background: rgba(255, 255, 255, .16);
+}
+html[data-theme="ths"] .nav-dot { background: #ffd400; }
+html[data-theme="ths"] .nav-user {
+  background: rgba(255, 255, 255, .16);
+  border-color: rgba(255, 255, 255, .3);
+  color: #ffffff;
+}
+html[data-theme="ths"] .nav-user b { background: #ffffff; color: #e01f28; }
+html[data-theme="ths"] .nav-user i { border-color: rgba(255, 255, 255, .6); color: #ffffff; }
+html[data-theme="ths"] .nav-out {
+  border-color: rgba(255, 255, 255, .4); color: #ffffff;
+}
+html[data-theme="ths"] .nav-out:hover {
+  color: #ffffff; border-color: #ffffff; background: rgba(255, 255, 255, .16);
+}
+html[data-theme="ths"] .tp-btn { border-color: rgba(255, 255, 255, .34); color: #ffffff; }
+html[data-theme="ths"] .tp-btn:hover,
+html[data-theme="ths"] .tp-btn.on { color: #ffffff; border-color: #ffffff; }
+
+/* ---------- 3. 材料：白卡 + 1px 细边 + 6px 圆角，去掉发丝线网格 ---------- */
+html[data-theme="ths"] .bento,
+html[data-theme="ths"] .work-grid,
+html[data-theme="ths"] .side-stack,
+html[data-theme="ths"] .stack-cells,
+html[data-theme="ths"] .status-strip,
+html[data-theme="ths"] .index-strip,
+html[data-theme="ths"] .index-row,
+html[data-theme="ths"] .masthead-stats,
+html[data-theme="ths"] .breadth-facts,
+html[data-theme="ths"] .temp-grid {
+  background: transparent;
+  border: 0;
+}
+html[data-theme="ths"] .bento > *:hover { background: var(--panel); }
+
+/* 状态格 / 指数格：同花顺的「三卡指数」是浅粉底或白底细边，不是灰块。
+   这里统一成白卡 + #efefef 边，灰块只在页面底色上出现。 */
+html[data-theme="ths"] .status-cell,
+html[data-theme="ths"] .masthead-stats .status-cell,
+html[data-theme="ths"] .index-strip-cell,
+html[data-theme="ths"] .index-card,
+html[data-theme="ths"] .breadth-facts li,
+html[data-theme="ths"] .temp-cell {
+  background: #ffffff;
+  border: 1px solid #efefef;
+}
+html[data-theme="ths"] .control-strip {
+  background: #ffffff;
+  border: 1px solid #efefef;
+  border-radius: var(--r);
+  box-shadow: none;
+  margin: 14px 0 0;
+  padding: 12px 16px;
+}
+html[data-theme="ths"] .control-strip::before { background: #f12f37; width: 3px; border-radius: 2px; }
+
+/* ---------- 4. 刊头：大衬线标题 → 同花顺式黑字中标题 ---------- */
+html[data-theme="ths"] .masthead {
+  margin: 0 -44px;
+  border-bottom: 0;
+  background: #ffffff;
+}html[data-theme="ths"] .masthead .chart-bg { opacity: .07; }
+html[data-theme="ths"] .masthead-inner { padding: 22px 44px 20px; gap: 32px; align-items: start; }
+html[data-theme="ths"] .masthead h1 {
+  margin-top: 14px;
+  font-size: clamp(24px, 2.6vw, 34px);
+  line-height: 1.28;
+  color: var(--ink);
+}
+html[data-theme="ths"] .masthead h1 em { color: var(--ink); }
+html[data-theme="ths"] .masthead-side { border-left: 1px solid #efefef; padding-left: 28px; }
+html[data-theme="ths"] .masthead-side .row { padding: 11px 0; border-bottom: 1px solid #f2f2f2; }
+html[data-theme="ths"] .masthead-side .row .v { font-size: 17px; }
+
+html[data-theme="ths"] .page-head {
+  padding: 26px 0 22px;
+  border-bottom: 0;
+  gap: 28px;
+}
+html[data-theme="ths"] .page-head h1,
+html[data-theme="ths"] .section-head h2 {
+  font-size: clamp(20px, 2vw, 26px);
+  line-height: 1.32;
+  color: var(--ink);
+}
+html[data-theme="ths"] .section-head {
+  margin: 34px 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 0;
+  gap: 14px;
+}
+html[data-theme="ths"] .kicker::before { background: var(--gold); width: 3px; height: 14px; }
+/* 分区编号：同花顺用「红色小序号」，不用蓝紫绿三色——分区的身份靠标题文字，
+   颜色只保留给「涨（红）/ 跌（绿）」与蓝色功能入口，否则满屏彩字抢涨跌语义。 */
+html[data-theme="ths"] .section-head.zone-news .no,
+html[data-theme="ths"] .section-head.zone-verdict .no,
+html[data-theme="ths"] .section-head.zone-structure .no,
+html[data-theme="ths"] .section-head.zone-market .no { color: var(--gold); }
+html[data-theme="ths"] .section-head.zone-news h2 em,
+html[data-theme="ths"] .section-head.zone-verdict h2 em,
+html[data-theme="ths"] .section-head.zone-structure h2 em,
+html[data-theme="ths"] .section-head.zone-market h2 em { color: var(--gold); font-style: normal; }
+html[data-theme="ths"] .section-head.zone-news::before,
+html[data-theme="ths"] .section-head.zone-verdict::before,
+html[data-theme="ths"] .section-head.zone-structure::before,
+html[data-theme="ths"] .section-head.zone-market::before { background: var(--gold); }
+html[data-theme="ths"] .bento.zone-news,
+html[data-theme="ths"] .bento.zone-verdict,
+html[data-theme="ths"] .bento.zone-structure,
+html[data-theme="ths"] .bento.zone-market { box-shadow: none; }
+html[data-theme="ths"] .bento.zone-news .panel-header,
+html[data-theme="ths"] .bento.zone-verdict .panel-header,
+html[data-theme="ths"] .bento.zone-structure .panel-header,
+html[data-theme="ths"] .bento.zone-market .panel-header { border-bottom: 1px solid #f2f2f2; }
+/* 面板标题也不要区色：同花顺的标题一律黑字，彩色只留在图标与徽标上 */
+html[data-theme="ths"] .bento.zone-news .cell-title,
+html[data-theme="ths"] .bento.zone-news .panel-header h2,
+html[data-theme="ths"] .bento.zone-verdict .cell-title,
+html[data-theme="ths"] .bento.zone-verdict .panel-header h2,
+html[data-theme="ths"] .bento.zone-structure .cell-title,
+html[data-theme="ths"] .bento.zone-structure .panel-header h2,
+html[data-theme="ths"] .bento.zone-market .cell-title,
+html[data-theme="ths"] .bento.zone-market .panel-header h2 { color: var(--ink); }
+
+/* ---------- 5. 底部页签：同花顺那种五格固定栏（含「我的」共 7 格） ---------- */
+html[data-theme="ths"] .bnav {
+  background: #ffffff;
+  border-top: 1px solid #efefef;
+  box-shadow: 0 -1px 0 rgba(50, 50, 50, .03);
+}
+html[data-theme="ths"] .bnav-item {
+  font-family: var(--sans);
+  font-size: 11px;
+  letter-spacing: .02em;
+  gap: 3px;
+  color: #999999;
+}
+html[data-theme="ths"] .bnav-item.active { color: #ff2536; font-weight: 600; }
+html[data-theme="ths"] .bnav-item.active::before { background: #ff2536; width: 0; height: 0; }
+html[data-theme="ths"] .bnav-item svg { width: 21px; height: 21px; }
+
+/* ---------- 6. 按钮 / 芯片：同花顺的实心红主按钮 + 白底细边次按钮 ---------- */
+html[data-theme="ths"] .primary-btn {
+  background: #f12f37;
+  border-color: #f12f37;
+  color: #ffffff;
+  font-family: var(--sans);
+  font-size: 14.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: 999px;
+}
+html[data-theme="ths"] .primary-btn:hover { background: #d9262e; border-color: #d9262e; }
+html[data-theme="ths"] .ghost-btn,
+html[data-theme="ths"] .refresh-btn {
+  border-color: #e2e2e2;
+  color: var(--ink-dim);
+  font-family: var(--sans);
+  font-size: 14.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: 999px;
+  background: #ffffff;
+}
+html[data-theme="ths"] .ghost-btn:hover,
+html[data-theme="ths"] .refresh-btn:hover {
+  border-color: var(--gold); color: var(--gold); background: #ffffff;
+}
+html[data-theme="ths"] .chip,
+html[data-theme="ths"] .tag,
+html[data-theme="ths"] .badge,
+html[data-theme="ths"] .phase-chip {
+  font-family: var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: 999px;
+  background: #ffffff;
+}
+html[data-theme="ths"] .news-tab {
+  font-family: var(--sans);
+  font-size: 14.5px;
+  letter-spacing: 0;
+  border-radius: 999px;
+  padding: 5px 12px;
+}
+html[data-theme="ths"] .news-tab.active {
+  border-color: transparent;
+  background: rgba(var(--accent-rgb), .08);
+  color: var(--gold);
+  font-weight: 600;
+}
+
+/* ---------- 7. 面板 / 表格密度：同花顺行更矮、字更紧 ---------- */
+html[data-theme="ths"] .panel-header { padding: 14px 16px 12px; border-bottom: 1px solid #f2f2f2; }
+html[data-theme="ths"] .panel-header h2 { font-size: 16.5px; }
+html[data-theme="ths"] .panel-body { padding: 14px 16px 16px; }
+html[data-theme="ths"] .cell-title { margin-bottom: 12px; font-family: var(--sans); letter-spacing: 0; text-transform: none; font-size: 14.5px; }
+html[data-theme="ths"] .panel-header p,
+html[data-theme="ths"] .masthead-side .row .n,
+html[data-theme="ths"] .status-label,
+html[data-theme="ths"] .section-head .no,
+html[data-theme="ths"] .section-head .sub,
+html[data-theme="ths"] .kicker,
+html[data-theme="ths"] .auth-eyebrow {
+  font-family: var(--sans);
+  letter-spacing: .04em;
+  text-transform: none;
+}
+html[data-theme="ths"] .index-name,
+html[data-theme="ths"] .temp-label,
+html[data-theme="ths"] .breadth-label {
+  font-family: var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 13.5px;
+}
+html[data-theme="ths"] .table th,
+html[data-theme="ths"] .mw-rows-head {
+  font-family: var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-faint);
+  font-size: 13.5px;
+}
+html[data-theme="ths"] .app-main { background: #f5f5f5; }
+html[data-theme="ths"] .page-wrap { padding: 0 24px 72px; }
+
+/* ---------- 8. 页脚：同花顺没有装饰性页脚，压到最轻 ---------- */
+html[data-theme="ths"] .site-foot {
+  border: 0; background: transparent; border-top: 1px solid #efefef;
+  border-radius: 0; box-shadow: none;
+  color: var(--ink-faint);
+}
+
+/* ---------- 9. AI 研判 / 板块监测等特色面板：保留语义色，去掉衬线 ---------- */html[data-theme="ths"] .ai-action,
+html[data-theme="ths"] .env-chip,
+html[data-theme="ths"] .cross-cell,
+html[data-theme="ths"] .hotspot-card,
+html[data-theme="ths"] .scenario-card,
+html[data-theme="ths"] .m-tile,
+html[data-theme="ths"] .next-card,
+html[data-theme="ths"] .funnel-step,
+html[data-theme="ths"] .watch-layout > *,
+html[data-theme="ths"] .kline-facts > div {
+  background: #ffffff;
+  border: 1px solid #efefef;
+}
+html[data-theme="ths"] .next-strip .next-card:hover,
+html[data-theme="ths"] .m-tile:active { border-color: rgba(var(--accent-rgb), .4); }
+
+/* ---------- 11. 登录 / 注册页：白底 + 红色强调，去掉粉雾渐变与衬线大字 ---------- */
+html[data-theme="ths"] .auth-brand {
+  background: #ffffff;
+  border-right: 1px solid #efefef;
+}
+html[data-theme="ths"] .auth-brand::before { opacity: .5; }
+html[data-theme="ths"] .auth-logo { font-size: 22px; color: var(--ink); }
+html[data-theme="ths"] .auth-logo em { color: var(--gold); }
+html[data-theme="ths"] .auth-headline {
+  font-size: clamp(26px, 3vw, 38px);
+  margin-top: 26px;
+  line-height: 1.3;
+  color: var(--ink);
+}
+html[data-theme="ths"] .auth-headline::after { width: 44px; height: 3px; margin-top: 18px; border-radius: 2px; }
+html[data-theme="ths"] .auth-lede { font-size: 14px; letter-spacing: .02em; line-height: 1.9; }
+html[data-theme="ths"] .auth-feats { margin-top: 30px; gap: 16px; }
+html[data-theme="ths"] .auth-feats li { border-left: 3px solid rgba(var(--accent-rgb), .5); }
+html[data-theme="ths"] .auth-feats b { color: var(--gold); font-size: 15px; }
+html[data-theme="ths"] .auth-panel { background: #f5f5f5; }
+html[data-theme="ths"] .auth-eyebrow { letter-spacing: .16em; }
+html[data-theme="ths"] .auth-form-head h2 { font-size: 26px; letter-spacing: 0; }
+html[data-theme="ths"] .auth-field label { letter-spacing: .04em; text-transform: none; font-family: var(--sans); font-size: 13.5px; }
+html[data-theme="ths"] .auth-field input { border-color: #e2e2e2; background: #ffffff; border-radius: var(--r); }
+html[data-theme="ths"] .auth-field input:focus { border-color: var(--gold); background: #ffffff; }
+html[data-theme="ths"] .auth-eye { border-radius: var(--r-sm); letter-spacing: 0; font-family: var(--sans); }
+
+/* ---------- 12. 窄屏：红顶栏压缩、状态带隐藏（同花顺手机端也只留搜索条） ---------- */
+@media (max-width: 820px) {
+  html[data-theme="ths"] .nav { order: -2; top: 0; height: var(--nav-h); }
+  html[data-theme="ths"] .tape { order: -1; top: var(--nav-h); background: #ffffff; }
+  html[data-theme="ths"] .nav-inner { padding: 0 14px; gap: 12px; }
+  html[data-theme="ths"] .page-wrap { padding: 0 14px 64px; }
+  html[data-theme="ths"] .masthead { margin: 0 -14px; }
+  html[data-theme="ths"] .masthead-inner { padding: 20px 14px 18px; }
+  html[data-theme="ths"] .bnav-item { font-size: 10.5px; }
+}
+@media (max-width: 560px) {
+  html[data-theme="ths"] { --grid-gap: 8px; --r: 6px; --r-lg: 8px; }
+}
+
+/* ---------- 13. 窄屏（≤430px）：自选面板不许横向溢出 ----------
+   390px 实测：面板头（标题 + 只数 + 涨跌 + 两颗按钮）在 nowrap 下总宽 ~410px，
+   把整页撑宽，body 的 overflow-x:clip 把右半边直接切掉，涨跌幅列看着像「被裁」。
+   同花顺自选页在 390px 上只保留 名称 / 最新 / 涨跌幅 三列并把按钮压成图标级，
+   这里照做：面板头允许省略统计文字，列宽再收一档，面板自己裁剪不许外溢。 */
+@media (max-width: 430px) {
+  /* 面板头在 390px 上的实际宽度：标题 + 只数 + 涨跌 + 两颗按钮 > 视口，
+     而 .mw-head 是 nowrap、按钮文字也不许折行，于是整页被撑宽后由 body
+     的 overflow-x:clip 切掉右半边（表现就是「涨跌幅列被裁」）。
+     同花顺在 390px 上只留标题 + 一颗图标按钮，这里同构：允许换行、
+     统计文字收起、按钮只留图标。 */
+  html[data-theme="ths"] .watch-layout { overflow-x: hidden; }
+  html[data-theme="ths"] .mw-panel { overflow: hidden; }
+  html[data-theme="ths"] .mw-head { flex-wrap: wrap; gap: 6px; padding: 10px 12px 8px; }
+  html[data-theme="ths"] .mw-head h2 { font-size: 16.5px; }
+  html[data-theme="ths"] .mw-stat-lbl { display: none; }
+  html[data-theme="ths"] .mw-stat-num { font-size: 15px; }
+  html[data-theme="ths"] .mw-head-right { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  /* 按钮文字保留（同花顺在窄屏也是「图标 + 两字」），只把内边距与字号收一档 */
+  html[data-theme="ths"] .mw-add-btn {
+    padding: 6px 8px; min-height: 30px; font-size: 12.5px; gap: 4px;
+    white-space: nowrap;
+  }
+  html[data-theme="ths"] .mw-add-btn svg { width: 13px; height: 13px; }
+  /* 按钮文字在 430px 上省略，只留图标；title 属性仍然给出全称 */
+  html[data-theme="ths"] .mw-add-full { display: none; }
+  html[data-theme="ths"] .mw-add-short { display: inline; }
+  html[data-theme="ths"] .mw-rows-head,
+  html[data-theme="ths"] .mw-row {
+    grid-template-columns: minmax(0, 1fr) 64px 74px 30px;
+    grid-template-areas: none;
+    gap: 4px;
+    padding: 0 12px;
+  }
+  html[data-theme="ths"] .mw-row .mw-c-name,
+  html[data-theme="ths"] .mw-row .mw-c-price,
+  html[data-theme="ths"] .mw-row .mw-c-pct,
+  html[data-theme="ths"] .mw-row .mw-c-tools { grid-area: auto; }
+  html[data-theme="ths"] .mw-rows-head { font-size: 12.5px; }
+  html[data-theme="ths"] .mw-row .mw-c-price { font-size: 15px; }
+  html[data-theme="ths"] .mw-row .mw-c-pct b { font-size: 16px; }
+  html[data-theme="ths"] .mw-tool { width: 30px; height: 30px; }
+  html[data-theme="ths"] .mw-list-scroll { overflow-x: hidden; }
+
+  /* 首页操作条：两颗按钮并排时「获取新闻并分析」会被裁掉一半，
+     窄屏改成「图标 + 短词」并且允许收缩。 */
+  html[data-theme="ths"] .control-strip { overflow: hidden; }
+  html[data-theme="ths"] .cs-right { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  html[data-theme="ths"] .cs-right .primary-btn,
+  html[data-theme="ths"] .cs-right .refresh-btn {
+    min-width: 0; padding: 10px 6px; font-size: 12.5px; letter-spacing: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  html[data-theme="ths"] .cs-right .primary-btn svg,
+  html[data-theme="ths"] .cs-right .refresh-btn svg { width: 15px; height: 15px; flex: none; }
+
+  /* 指数三卡：同花顺手机端是「一格一只指数、价格与涨跌各占一行」，
+     最小宽度给到 62% 才不会让上一格的价格压到下一格的名称上。 */
+  html[data-theme="ths"] .index-strip { overflow-x: auto; scrollbar-width: none; }
+  html[data-theme="ths"] .index-strip::-webkit-scrollbar { display: none; }
+  html[data-theme="ths"] .index-strip-cell { min-width: 62%; overflow: hidden; }
+  html[data-theme="ths"] .index-price,
+  html[data-theme="ths"] .index-change { white-space: nowrap; }
+
+  /* 刊头指数带：base 的 ≤700px 规则把每格定成 min-width:128px + 横向可滑，
+     三格共 384px 正好卡在 390 视口里，价格就压到下一格名称上
+     （实测渲染成 `3602.57 -0.87%10690.78 -2.53%` 连读）。
+     同花顺在窄屏是把涨跌幅换到价格下面一行，这里照做：三格等分、不再横滑。 */
+  html[data-theme="ths"] .masthead-side {
+    overflow-x: visible;
+    scroll-snap-type: none;
+    padding-left: 0;
+    border-left: 0;
+  }
+  html[data-theme="ths"] .masthead-side .row {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 9px 8px;
+    border-right: 1px solid #f2f2f2;
+    border-bottom: 0;
+    overflow: hidden;
+  }
+  html[data-theme="ths"] .masthead-side .row:first-child { padding-left: 0; }
+  html[data-theme="ths"] .masthead-side .row:last-child {
+    border-right: 0;
+    padding-right: 0;
+  }
+  html[data-theme="ths"] .masthead-side .row .n {
+    font-size: 12.5px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  html[data-theme="ths"] .masthead-side .row .v {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    font-size: 15.5px;
+    line-height: 1.25;
+  }
+  html[data-theme="ths"] .masthead-side .row .v small {
+    margin-left: 0;
+    font-size: 13px;
+    line-height: 1.2;
+  }
+  /* 五格并排在 390px 上每格只有 ~78px，`10690.78` 会被截成 `10690.7`。
+     同花顺手机端刊头也只放三只（上证/深证/创业板），其余进「行情」页，
+     这里同样只留前三格：有意义的数字比多两格更能读。 */
+  html[data-theme="ths"] .masthead-side .row:nth-child(n + 4) { display: none; }
+
+  /* 登录页：手机上左侧品牌区（整屏高的宣传图）会把表单推到首屏之外，
+     同花顺类 App 的登录页第一屏就是表单，所以窄屏只留表单区。 */
+  html[data-theme="ths"] .auth-brand { display: none; }
+  html[data-theme="ths"] .auth-panel { padding: 32px 22px 40px; background: #ffffff; }
+  html[data-theme="ths"] .auth-form-head { margin-bottom: 22px; }
+  html[data-theme="ths"] .auth-form-head h2 { font-size: 23px; }
+}
+
+/* ---------- 14. 简报页：去掉「印刷品」的衬线大括号，改成 App 里的信息卡 ----------
+   .brief-sheet 原来是一张纸：2px 金色渐变顶条 + 衬线 22px 正文 + 衬线 27px
+   立场标签，读起来像 PDF 导出。同花顺没有这种「印刷物」，它把同样的信息
+   拆成 白卡 + 无衬线 + 红色数字。这里只换材质与字号，不改 DOM 顺序。 */
+html[data-theme="ths"] .brief-sheet {
+  border-radius: var(--r-lg);
+  padding: 18px 18px 16px;
+  border-color: #efefef;
+  box-shadow: var(--shadow-1);
+}
+html[data-theme="ths"] .brief-sheet::before {
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--gold);
+  opacity: 1;
+}
+html[data-theme="ths"] .brief-brand {
+  letter-spacing: .08em;
+  font-family: var(--sans);
+  font-size: 12.5px;
+}
+html[data-theme="ths"] .brief-stance {
+  font-family: var(--sans);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border-width: 1px;
+}
+html[data-theme="ths"] .brief-lede {
+  font-family: var(--sans);
+  font-size: 17px;
+  line-height: 1.65;
+  margin: 14px 0 16px;
+  color: var(--ink);
+}
+html[data-theme="ths"] .brief-metric b { font-family: var(--sans); font-weight: 600; }
+html[data-theme="ths"] .brief-block h3 {
+  font-family: var(--sans);
+  letter-spacing: 0;
+  font-size: 13px;
+  color: var(--ink-faint);
+  border-bottom-color: #efefef;
+}
+html[data-theme="ths"] .brief-block li { font-size: 14.5px; line-height: 1.7; }
+html[data-theme="ths"] .brief-block li::before { content: "·"; color: var(--gold); opacity: 1; }
+html[data-theme="ths"] .brief-foot {
+  font-family: var(--sans);
+  letter-spacing: 0;
+  padding-top: 10px;
+  border-top-color: #efefef;
+}
+
+/* ---------- 15. 板块页：面板头的分区色标签统一成品牌红，去掉彩色图标底 ----------
+   zone-* 原用 --c-news 蓝 / --c-verdict 紫 / --c-structure 绿区分区块，
+   在深色主题里是好线索，在白底红顶栏下变成三块彩色噪声。
+   同花顺全站只有一个强调色，编号与标题都吃它。 */
+html[data-theme="ths"] .section-head .no,
+html[data-theme="ths"] .section-head h2 em,
+html[data-theme="ths"] .section-head .sub { color: var(--gold); }
+html[data-theme="ths"] .section-head .sub { opacity: .75; }
+html[data-theme="ths"] .zone-news .panel-header,
+html[data-theme="ths"] .zone-verdict .panel-header,
+html[data-theme="ths"] .zone-structure .panel-header,
+html[data-theme="ths"] .zone-market .panel-header {
+  border-bottom-color: #f2f2f2;
+}
+html[data-theme="ths"] .mw-kicker,
+html[data-theme="ths"] .panel-header p,
+html[data-theme="ths"] .page-head .kicker { color: var(--ink-faint); }
+
+/* ---------- 16. 自选展开行：K 线区不再继承「自选区色」的粉底 ----------
+   .mw-row.chart-open 原本用 rgba(--c-watch-rgb, .07) 给整行提亮，深色主题下
+   是一层几乎看不见的紫；ths 的 --c-watch 是品牌红，乘 .07 后变成明显的粉红，
+   图表区被整片染成粉色，像高亮警告而不是「这一行展开了」。
+   改成白底 + 左侧 3px 红条，与同花顺「展开即白卡」一致。 */
+html[data-theme="ths"] .mw-row.chart-open {
+  background: #ffffff;
+  box-shadow: inset 3px 0 0 var(--gold);
+}
+html[data-theme="ths"] .mw-row:hover { background: #fafafa; }
+html[data-theme="ths"] .kline { border-top-color: #efefef; }
+html[data-theme="ths"] .kline-kicker { letter-spacing: .04em; text-transform: none; font-family: var(--sans); }
+html[data-theme="ths"] .kline-range { border-radius: 999px; font-family: var(--sans); letter-spacing: 0; }
+html[data-theme="ths"] .kline-range.active { background: var(--gold); border-color: var(--gold); color: #fff; }
+html[data-theme="ths"] .kline-levels { border-color: #efefef; }
+/* 五档栏原来 flex 基准 108px、量列只有 40px，`1454.00` + `4` 会贴在一起
+   读成 `1454.00004`；而把栏宽压到 132px 又会把价格列挤成 26px、只剩 `145`。
+   实测：28 名称 + 6 + 价格 + 6 + 46 量 = 86，加左右 padding 20 后至少要 168px
+   才能让 `1454.00`（7 位等宽）完整显示，所以桌面基准定 168px。 */
+html[data-theme="ths"] .kline-levels { flex: 0 0 168px; padding: 8px 10px; }
+html[data-theme="ths"] .kline-level {
+  grid-template-columns: 26px minmax(0, 1fr) 42px;
+  gap: 6px;
+  font-size: 12.5px;
+}
+html[data-theme="ths"] .kline-level-price,
+html[data-theme="ths"] .kline-level-vol { min-width: 0; overflow: hidden; }
+/* 五档价格：同花顺把卖盘比现价高的标绿、买盘比现价低的标绿，
+   base 已按 up/down 上色，这里只把等宽字体换成无衬线等宽数字更耐读 */
+html[data-theme="ths"] .kline-levels-src { font-family: var(--sans); letter-spacing: 0; }
+
+/* 窄屏（≤560px）：五档栏只剩 96px，价格与量放不下两列。
+   同花顺手机端五档也只显示「名称 + 价格」，量在明细里看，这里同样隐藏量列。 */
+@media (max-width: 560px) {
+  html[data-theme="ths"] .kline-levels { flex: 0 0 96px; padding: 4px 6px; }
+  html[data-theme="ths"] .kline-level {
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  html[data-theme="ths"] .kline-level-vol { display: none; }
+}
+
+
+
+/* ============================================================
+   同花顺主题 · 收尾修正（2026-11-16 第二轮）
+   ============================================================ */
+
+/* ---- 1. 主题按钮在窄屏不能只剩一个空框 ----
+   base 的 @media (max-width:560px) 把 .tp-btn-label 藏了，只留 14px 水滴图标
+   + 左右 10px padding → 34px 宽的空红框，用户认不出这是「切换配色」。
+   同花顺顶栏在手机上仍带文字标签，这里恢复标签并压小字号，宽度自然够。 */
+@media (max-width: 560px) {
+  html[data-theme="ths"] .tp-btn { padding: 0 9px; gap: 5px; }
+  html[data-theme="ths"] .tp-btn-label { display: inline; font-size: 12.5px; letter-spacing: 0; }
+  html[data-theme="ths"] .tp-btn svg { width: 13px; height: 13px; }
+}
+
+/* ---- 2. 自选表头四列统一基线 ----
+   数据行的价格/涨跌是上下两行，表头是单行；base 里三格分别用了
+   baseline / center / flex-end → 表头文字彼此错开两三像素，右缘也不齐。
+   表头只需要「贴列右缘、垂直居中」，与数据行首行对齐交给 padding 处理。 */
+html[data-theme="ths"] .mw-rows-head > * { align-items: center; }
+html[data-theme="ths"] .mw-rows-head > .mw-c-name { align-items: center; }
+
+/* ---- 3. 面板描边回到中性灰 ----
+   ths 的 --line 是 rgba(var(--accent-rgb), .22)，即品牌红的 22% 透明度。
+   用在图标/短横线上是「品牌感」，用在整个面板 1px 外框上却成了粉色描边
+   （390px 截图里非常显眼），与同花顺的「白卡 + 浅灰边」不符。
+   这里把大面板的边框单独改成中性灰，红色只留给选中态与强调数字。 */
+html[data-theme="ths"] .mw-panel,
+html[data-theme="ths"] .alert-panel,
+html[data-theme="ths"] .picker,
+html[data-theme="ths"] .site-foot,
+html[data-theme="ths"] .brief-sheet { border-color: #efefef; }
+html[data-theme="ths"] .mw-panel .mw-head,
+html[data-theme="ths"] .mw-rows-head { border-bottom-color: #efefef; }
+
+/* ---- 4. 刊头指数带的分隔线也回中性灰 ----
+   .masthead-side 的 border-top 也是 var(--line)（品牌红 22%），
+   在手机上是一条很显眼的粉线横在「开盘前，先看清…」标题与三格指数之间。
+   同花顺刊头只用极浅灰分隔，红色留给价格与涨跌幅。 */
+html[data-theme="ths"] .masthead-side,
+html[data-theme="ths"] .masthead-stats,
+html[data-theme="ths"] .status-strip,
+html[data-theme="ths"] .index-strip,
+html[data-theme="ths"] .breadth-facts { border-color: #efefef; }
+html[data-theme="ths"] .work-grid > *,
+html[data-theme="ths"] .bento > *,
+html[data-theme="ths"] .side-stack > * { border-color: #efefef; }

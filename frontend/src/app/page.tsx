@@ -120,7 +120,7 @@ export default function DashboardPage() {
         <div className="masthead-inner">
           <div>
             <div className="kicker">
-              盘前简报 · {PHASE_LABEL[marketPhase]}
+              覃花顺 · {PHASE_LABEL[marketPhase]}
               {marketAsOf && <span className="num"> · {timeOnly(marketAsOf)}</span>}
             </div>
             <h1>
@@ -237,8 +237,8 @@ export default function DashboardPage() {
         </Link>
         <Link href="/screen" className="next-card">
           <span className="next-k">盘后 · After-hours</span>
-          <b>四条件筛选</b>
-          <span>涨停 · 回调 · 5 日线 · 现价≤20</span>
+          <b>多条件选股</b>
+          <span>涨停 · 强势加速 · 封板 · 连板 · 加速封板 · 稳定A/B · 合并池</span>
         </Link>
       </div>
 

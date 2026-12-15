@@ -49,9 +49,24 @@ export function movingAverage(closes: number[], window: number): (number | null)
   return out;
 }
 
-export async function fetchKline(code: string, days = 120): Promise<{
+/**
+ * K 线周期。新浪同一接口用 scale 区分：
+ *   240 = 日线，1200 = 周线，7200 = 月线。
+ * 周/月由服务端按交易所口径切分，比在客户端按自然周聚合准
+ * （节假日与跨月那一周的处理差异很大）。
+ */
+export type KlineScale = 240 | 1200 | 7200;
+
+export const SCALE_LABEL: Record<KlineScale, string> = {
+  240: "日",
+  1200: "周",
+  7200: "月",
+};
+
+export async function fetchKline(code: string, days = 120, scale: KlineScale = 240): Promise<{
   code: string;
   symbol: string;
+  scale: KlineScale;
   bars: KlineBar[];
   ma5: (number | null)[];
   ma10: (number | null)[];
@@ -62,7 +77,7 @@ export async function fetchKline(code: string, days = 120): Promise<{
   try {
     const params = new URLSearchParams({
       symbol,
-      scale: "240",
+      scale: String(scale),
       ma: "no",
       datalen: String(days),
     });
@@ -86,11 +101,12 @@ export async function fetchKline(code: string, days = 120): Promise<{
       }))
       .filter((bar) => /^\d{4}-\d{2}-\d{2}$/.test(bar.day) && bar.close > 0);
 
-    if (bars.length === 0) throw new Error("没有取到该股的日 K 数据");
+    if (bars.length === 0) throw new Error("没有取到该股的 K 线数据");
     const closes = bars.map((bar) => bar.close);
     return {
       code,
       symbol,
+      scale,
       bars,
       ma5: movingAverage(closes, 5),
       ma10: movingAverage(closes, 10),
@@ -101,11 +117,12 @@ export async function fetchKline(code: string, days = 120): Promise<{
     return {
       code,
       symbol,
+      scale,
       bars: [],
       ma5: [],
       ma10: [],
       ma20: [],
-      error: error instanceof Error ? error.message : "日 K 取不到",
+      error: error instanceof Error ? error.message : "K 线取不到",
     };
   }
 }

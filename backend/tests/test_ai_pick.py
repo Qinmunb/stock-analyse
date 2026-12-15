@@ -37,17 +37,29 @@ def pick_row(code: str, **over) -> dict:
 
 
 def scan_with(pool_codes: list[str]) -> dict:
-    """三套口径各放同一批代码，验证并集去重与 passed_sets 记录。"""
+    """七套口径各放同一批代码，验证并集去重与 passed_sets 记录。"""
     items = [pick_row(c) for c in pool_codes]
     group = {"label": "x", "hint": "", "count": len(items), "items": items}
-    return {"trade_date": "2026-10-30", "picks": group, "picks_ma5": group, "picks_week": group}
+    return {
+        "trade_date": "2026-10-30",
+        "picks": group,
+        "picks_week": group,
+        "picks_dual": group,
+        "picks_triple": group,
+        "picks_combo": group,
+        "picks_stable_a": group,
+        "picks_stable_b": group,
+    }
 
 
 class PoolTests(unittest.TestCase):
     def test_pool_unions_and_dedupes(self):
         pool = aps.build_pool(scan_with(["600001", "600002"]))
         self.assertEqual(len(pool), 2)
-        self.assertEqual(pool[0]["passed_sets"], ["三条件", "四条件", "六条件"])
+        self.assertEqual(
+            pool[0]["passed_sets"],
+            ["三条件", "强势加速", "二条件", "三条件·封板", "四条件·加速封板", "稳定A", "稳定B"],
+        )
 
     def test_selection_refuses_small_pool_without_calling_model(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -103,20 +115,31 @@ class LocalSelectTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             aps.AI_PICKS_CACHE = Path(tmp) / "ai.json"
-            old_key, old_mod = aps.DOUBAO_API_KEY, sys.modules.get("doubao_analyzer")
+            old_mod = sys.modules.get("doubao_analyzer")
+            old_chat, old_conf, old_provider = (
+                aps.llm_client.chat,
+                aps.llm_client.is_configured,
+                aps.llm_client.provider_name,
+            )
             fake = types.ModuleType("doubao_analyzer")
 
-            def boom(_prompt):
+            def boom(_prompt, **_kw):
                 raise RuntimeError("403 Forbidden")
 
-            fake.call_doubao_api = boom
             fake._extract_json = lambda _t: {}
             sys.modules["doubao_analyzer"] = fake
-            aps.DOUBAO_API_KEY = "test-key"
+            # 选股现在统一走 llm_client（供应商由配置决定），因此在这里注入失败
+            aps.llm_client.chat = boom
+            aps.llm_client.is_configured = lambda: True
+            aps.llm_client.provider_name = lambda: "test-provider"
             try:
                 result = aps.run_selection(scan_with([f"6000{i:02d}" for i in range(1, 8)]))
             finally:
-                aps.DOUBAO_API_KEY = old_key
+                (
+                    aps.llm_client.chat,
+                    aps.llm_client.is_configured,
+                    aps.llm_client.provider_name,
+                ) = (old_chat, old_conf, old_provider)
                 if old_mod is None:
                     sys.modules.pop("doubao_analyzer", None)
                 else:

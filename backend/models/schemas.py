@@ -74,6 +74,10 @@ class NewsAnalyzeResponse(BaseModel):
     # 一直拿不到这两个标记）。
     is_fallback: bool = False
     analysis_mode: str = "doubao"
+    # 本次分析实际使用的模型供应商（workbuddy / doubao / deepseek / glm / kimi…）。
+    # 漏了这个字段，Pydantic v2 会按 response_model 把它剔掉，
+    # 前端 AiAnalysisPanel 的 providerLabel 就永远只显示「外部模型」。
+    llm_provider: str = ""
     provider_error: str = ""
     # 本次分析实际用到的市场数据时间与来源状态
     market_as_of: str = ""

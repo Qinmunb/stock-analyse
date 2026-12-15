@@ -1,14 +1,14 @@
 {
-  "name": "盘前作战台 · Pre-Market Terminal",
-  "short_name": "盘前",
-  "description": "A股盘前财经新闻聚合、AI研判、盘中板块监测与盘后自选筛选",
+  "name": "覃花顺 · THS Terminal",
+  "short_name": "覃花顺",
+  "description": "A 股行情、盘前研判、板块监测与自选筛选",
   "lang": "zh-CN",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0a0a0b",
-  "theme_color": "#0a0a0b",
+  "background_color": "#f5f5f5",
+  "theme_color": "#f12f37",
   "icons": [
     {
       "src": "/icons/icon-192.png",

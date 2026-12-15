@@ -14,6 +14,7 @@ asyncio.to_thread 放到线程池执行，避免阻塞事件循环（同时打�
 """
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter, Query
 
@@ -21,7 +22,7 @@ router = APIRouter(prefix="/api/watchlist", tags=["watchlist"])
 
 
 @router.get("")
-async def watchlist(refresh: bool = Query(False, description="true=绕过缓存强制重扫（约 40~50 秒）")):
+async def watchlist(refresh: bool = Query(False, description="true=绕过缓存强制重扫"), mode: Literal["auto", "intraday", "close"] = "auto"):
     """
     盘后自选筛选：五日内涨停 / 三日内跌超 10% / 连续两天收涨板块。
 
@@ -32,7 +33,7 @@ async def watchlist(refresh: bool = Query(False, description="true=绕过缓存�
 
     def load():
         try:
-            return watchlist_service.build_watchlist(force=refresh)
+            return watchlist_service.build_watchlist(force=refresh, mode=mode)
         except Exception as exc:  # noqa: BLE001 - 任何异常都降级成带 error 的完整结构
             return watchlist_service.degraded_payload(f"自选筛选扫描失败: {exc}")
 
@@ -40,7 +41,7 @@ async def watchlist(refresh: bool = Query(False, description="true=绕过缓存�
 
 
 @router.get("/status")
-async def watchlist_status():
+async def watchlist_status(mode: Literal["auto", "intraday", "close"] = "auto"):
     """
     缓存状态（不触发扫描）。
 
@@ -50,7 +51,7 @@ async def watchlist_status():
     from services import watchlist_service
 
     try:
-        return await asyncio.to_thread(watchlist_service.cache_state)
+        return await asyncio.to_thread(watchlist_service.cache_state, mode)
     except Exception as exc:  # noqa: BLE001
         return {
             "trade_date": "",

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { swr } from "@/lib/server-cache";
 
 // 指数行情代理：浏览器直连腾讯 JSONP 接口受 CORS 限制，
 // 改由 Next 服务端拉取（Node 侧无同源限制）并做 GBK 解码。
@@ -78,7 +79,11 @@ function parseTencent(raw: string) {
   return results;
 }
 
-export async function GET() {
+// 指数五档量级的数据，2 秒缓存对用户无感，却能把并行请求合并成一次。
+const TTL_MS = 2000;
+const STALE_MS = 8000;
+
+async function load() {
   try {
     const codes = INDEX_CONFIG.map((i) => i.code).join(",");
     const resp = await fetch(`https://qt.gtimg.cn/q=${codes}`, {
@@ -88,11 +93,20 @@ export async function GET() {
     });
     const buf = await resp.arrayBuffer();
     const text = new TextDecoder("gbk").decode(buf);
-    return NextResponse.json({ indices: parseTencent(text), source: "tencent" });
+    return { indices: parseTencent(text), source: "tencent" };
   } catch (e) {
-    return NextResponse.json(
-      { indices: [], source: "tencent", error: e instanceof Error ? e.message : "indices failed" },
-      { status: 200 }
-    );
+    return {
+      indices: [],
+      source: "tencent",
+      error: e instanceof Error ? e.message : "indices failed",
+    };
   }
+}
+
+export async function GET() {
+  const { value, age } = await swr("indices", TTL_MS, load, STALE_MS);
+  return NextResponse.json(value, {
+    status: 200,
+    headers: { "x-cache-age": String(Math.round(age)) },
+  });
 }

@@ -210,6 +210,18 @@ def _call_chat(prompt: str, system: str | None, max_tokens: int) -> str:
         return str(data)
 
 
+def _responses_url() -> str:
+    """方舟 Responses 端点的完整 URL。
+
+    LLM_BASE_URL 的约定是「不带端点」的根（如 https://ark.cn-beijing.volces.com/api/v3），
+    chat 分支自己拼 /chat/completions；responses 分支原来直接 POST 到根，
+    实测返回 HTTP 404 —— 必须先补 /responses。
+    兼容两种写法：配了完整端点就不重复追加。
+    """
+    base = str(_cfg("LLM_BASE_URL")).rstrip("/")
+    return base if base.endswith("/responses") else base + "/responses"
+
+
 def _call_responses(prompt: str, system: str | None, max_tokens: int) -> str:
     """火山方舟 /v1/responses（项目原路径，保留以兼容旧配置）。"""
     payload: dict[str, Any] = {
@@ -225,7 +237,7 @@ def _call_responses(prompt: str, system: str | None, max_tokens: int) -> str:
         payload["thinking"] = {"type": "disabled"}
 
     resp = requests.post(
-        str(_cfg("LLM_BASE_URL")),
+        _responses_url(),
         headers={
             "Authorization": f"Bearer {_cfg('LLM_API_KEY')}",
             "Content-Type": "application/json",

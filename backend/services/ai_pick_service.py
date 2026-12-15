@@ -3,8 +3,8 @@
 AI 精选：从盘后条件池里挑 5 只「次日买入」候选，并在次日扫描时验证正确率。
 
 链路：
-  1. 条件池 = 盘后扫描三套口径（三条件 / 四条件 / 六条件）入选个股的并集。
-     池子本身已经过硬条件（涨停 / 回调 / 均线 / 板块站位 / 价格 / 成交额），
+  1. 条件池 = 盘后扫描七套口径（三条件 / 强势加速 / 二条件·封板 / 三条件·封板 / 四条件·加速封板 / 稳定A / 稳定B）入选个股的并集。
+     池子本身已经过硬条件（涨停 / 回调 / 均线 / 板块站位 / 涨速 / 偏离度 / 封板 / 连板），
      AI 只在这几十只里做「风险收益比」排序，不做全市场海选。
   2. 选股优先指名豆包（doubao_analyzer.call_doubao_api），要求只输出 JSON、
      只能选池内代码；解析后逐只校验，池外代码一律丢弃。
@@ -32,7 +32,23 @@ _MAX_BATCHES = 30
 _PICK_COUNT = 5
 
 # 条件池 → 提示词里的方案名（键与扫描产物的分组键一致）
-_SET_LABEL = {"picks": "三条件", "picks_ma5": "四条件", "picks_week": "六条件"}
+# 2026-11-24：下线原「四条件 · 均线低价口径」（picks_ma5），新增两个封板口径方案。
+# 2026-11-25：新增两个「稳定 60%+ 可执行」口径（稳定A / 稳定B），不要求封板。
+_SET_LABEL = {
+    "picks": "三条件",
+    "picks_week": "强势加速",
+    "picks_dual": "二条件",
+    "picks_triple": "三条件·封板",
+    "picks_combo": "四条件·加速封板",
+    "picks_stable_a": "稳定A",
+    "picks_stable_b": "稳定B",
+}
+# 说明：方案九「合并池」(picks_merged) 是上面四套口径的并集视图，不参与 AI 精选项池的
+# 并集（否则只会给已有股票多加一个标签、不带来任何新股票），故此处不登记。
+# 属于「封板」体系的方案名：当日涨停是必要条件，评分时不能按「已涨停=追高」扣分
+_SEALED_SETS = ("二条件", "三条件·封板", "四条件·加速封板")
+# 属于「当日涨停」体系的方案名（含稳定A/B：筛选日本身涨停也是必要条件）
+_LIMIT_UP_SETS = ("强势加速", "二条件", "三条件·封板", "四条件·加速封板", "稳定A", "稳定B")
 
 
 # ============================================================
@@ -86,7 +102,7 @@ def _save(store: dict[str, Any]) -> None:
 # ============================================================
 
 def build_pool(scan: dict[str, Any]) -> list[dict[str, Any]]:
-    """三套口径入选个股的并集，按代码去重，记录每只通过了哪几套。"""
+    """七套口径入选个股的并集，按代码去重，记录每只通过了哪几套。"""
     pool: dict[str, dict[str, Any]] = {}
     for key, label in _SET_LABEL.items():
         items = (scan.get(key) or {}).get("items") or []
@@ -105,6 +121,9 @@ def build_pool(scan: dict[str, Any]) -> list[dict[str, Any]]:
                     "streak": row.get("streak") or 0,
                     "change_3d": row.get("change_3d"),
                     "change_5d": row.get("change_5d"),
+                    "ma5_gap": row.get("ma5_gap"),
+                    "sealed": row.get("sealed"),
+                    "t_open_chg": row.get("t_open_chg"),
                     "amount": row.get("amount"),
                     "turnover_rate": row.get("turnover_rate"),
                     "market_cap": row.get("market_cap"),
@@ -143,6 +162,8 @@ def _build_prompt(pool: list[dict[str, Any]], trade_date: str) -> str:
                     f"{it['streak']}连板",
                     f"3日{_pct(it['change_3d'])}",
                     f"5日{_pct(it['change_5d'])}",
+                    f"偏离5日线{_pct(it.get('ma5_gap'))}",
+                    "封板" + ("是" if it.get("sealed") else "否"),
                     f"成交额{_yi(it['amount'])}亿",
                     f"换手{it['turnover_rate'] if it['turnover_rate'] is not None else '-'}%",
                     f"市值{_yi(it['market_cap'])}亿",
@@ -156,12 +177,17 @@ def _build_prompt(pool: list[dict[str, Any]], trade_date: str) -> str:
     return (
         f"你是 A 股短线交易的买入候选筛选器。今天是交易日 {trade_date} 盘后。\n"
         "下面每行是一只会同时满足多套硬条件的个股（代码|名称|现价|当日涨跌|距上次涨停|连板|"
-        "3日涨跌|5日涨跌|成交额|换手|市值|所属板块|板块离10日线|板块连涨|通过的方案）：\n"
+        "3日涨跌|5日涨跌|偏离5日线|封板|成交额|换手|市值|所属板块|板块离10日线|板块连涨|通过的方案）：\n"
         + "\n".join(lines)
         + f"\n\n任务：从中选出恰好 {_PICK_COUNT} 只「次日买入风险收益比最佳」的标的。\n"
         "偏好：板块强但未过热（离 10 日线 0~6%）、连板高度适中（1~3 板优于高位板）、"
-        "当日涨幅未涨停（次日买得到）、成交额大于 3 亿、3 日有过回调。\n"
-        "回避：连板 4 板以上的追高票、板块离 10 日线超过 8% 的票、市值小于 30 亿且成交额小于 5 亿的票。\n"
+        "成交额大于 3 亿、3 日有过回调。\n"
+        "注意：「强势加速」「二条件」「三条件·封板」「四条件·加速封板」这四个方案的票都是当日涨停/封板的高位形态，"
+        "胜率来自封板资金的隔夜溢价而非选股 alpha，且次日大概率高开、开盘买不到封板价；"
+        "对这类票要额外看连板高度与板块位置，避免在明显加速末端接盘。\n"
+        "「稳定A」「稳定B」是可执行口径（不要求封板、T 日开盘价即可买入）：稳定A 要求连板≥4 且当日大盘不弱，"
+        "连板越高越好、不要按追高扣分；稳定B 要求连板≥3 且 5 日涨幅≥40%。这两组的核心优势是胜率高、回撤小。\n"
+        "回避：非稳定口径里连板 4 板以上的追高票、板块离 10 日线超过 8% 的票、市值小于 30 亿且成交额小于 5 亿的票。\n"
         "只输出一个 JSON 对象，不要任何解释文字：\n"
         '{"picks":[{"code":"6位代码","reason":"不超过40字的买入理由","confidence":1到5的整数}]}'
         f"\n约束：code 必须出自上面的候选，重复与池外代码会被丢弃；不足 {_PICK_COUNT} 只就少给。"
@@ -186,14 +212,57 @@ def _score(it: dict[str, Any]) -> tuple[float, list[str]]:
         score -= 3
 
     streak = it.get("streak") or 0
+    stable_set = any(s in (it.get("passed_sets") or []) for s in ("稳定A", "稳定B"))
     if 1 <= streak <= 3:
         score += 2
         reasons.append(f"{streak}连板高度适中")
     elif streak >= 4:
-        score -= 3
+        if stable_set:
+            # 稳定口径明确要求高连板（A≥4 / B≥3），连板越高越符合，不能按追高扣分
+            score += 2
+            reasons.append(f"{streak}连板（稳定口径越高越优）")
+        else:
+            score -= 3
 
     chg = it.get("change_pct")
-    if chg is not None and chg >= 9.8:
+    # 「强势加速」方案本身就是当日涨停口径，不能按「已涨停=追高」扣分，
+    # 改看 5 日涨幅与偏离 5 日线是否处在加速末端（回测里偏离≥15% 是入选门槛，
+    # 但偏离过大 + 连板过高时次日回撤概率上升，故只做温和惩罚）。
+    strong = "强势加速" in (it.get("passed_sets") or [])
+    sealed_set = any(s in (it.get("passed_sets") or []) for s in _SEALED_SETS)
+    limit_up_set = any(s in (it.get("passed_sets") or []) for s in _LIMIT_UP_SETS)
+    if strong:
+        c5 = it.get("change_5d")
+        mg = it.get("ma5_gap")
+        if mg is not None and mg >= 25:
+            score -= 2
+            reasons.append(f"偏离5日线{mg:.1f}%偏热")
+        elif mg is not None and mg >= 15:
+            score += 1
+        if c5 is not None and c5 > 60:
+            score -= 1
+        if chg is not None and chg >= 9.8:
+            score += 1  # 当日涨停是本方案的必要条件，正向确认
+    elif sealed_set:
+        # 「二条件 / 三条件·封板」体系：封板 + 5 日强势，胜率靠封板隔夜溢价。
+        c5 = it.get("change_5d")
+        if it.get("sealed"):
+            score += 1
+            reasons.append("T 日收盘封板")
+        if c5 is not None and c5 > 60:
+            score -= 1  # 5 日涨幅过猛，加速末端
+        # 连板 2 板是甜点（回测 74%），已由上面的连板加分覆盖；此处不再重复惩罚
+        if chg is not None and chg >= 9.8:
+            score += 1  # 当日涨停是封板体系必要条件
+    elif limit_up_set:
+        # 「稳定A / 稳定B」：筛选日涨停是必要条件，按正向确认处理，不按追高扣分；
+        # 只对 5 日涨幅过猛（加速末端）做温和惩罚。
+        c5 = it.get("change_5d")
+        if chg is not None and chg >= 9.8:
+            score += 1  # 筛选日涨停是必要条件
+        if c5 is not None and c5 > 80:
+            score -= 1  # 5 日涨幅极端过热
+    elif chg is not None and chg >= 9.8:
         score -= 3  # 当日已涨停，次日只能追高
     elif chg is not None and 3 <= chg <= 7:
         score += 1

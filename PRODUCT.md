@@ -4,7 +4,14 @@
 
 ## Platform
 
-web
+web + native app
+
+网站 `frontend/`（Next.js，盘前工作台）与原生 App `mobile/`（React Native，Android）。
+两端调同一套后端 API，但界面职责不同：网站是「读一篇研判」的宽屏场景，App 是「扫一眼行情」的手机场景。
+**网站与 App 自 2026-11-16 起视觉同源**：网站的默认主题是 `ths`（同花顺），红顶栏 + 白卡 + 红涨绿跌 `#ff2536`/`#009900`，色值逐条抄自 `mobile/src/theme.ts`；其余 5 套旧主题（墨雾/黑金/星空紫/珍珠白/深海蓝/晨樱粉）保留在顶栏「配色」切换器里可选。两端对外都叫 **覃花顺**（英文 `THS Terminal`），网页的 `manifest.webmanifest`、`favicon.ico`、`public/icons/*` 与 App 启动器用同一张牛头图（`mobile/tools/mkicon.py` 一次生成两端）。
+App 的界面形态复刻同花顺手机端（5 底部页签：首页/行情/自选/交易/资讯；同花顺的「理财」页与资讯页「视频直播」整体移除——无代销牌照、无视频源，不留空壳入口），细节见 `DESIGN.md` 的「原生 App」一节。
+
+「同花顺」在本文与 `DESIGN.md` 里只作为**被复刻的原型**引用，不是本产品名。
 
 ## Users
 
@@ -28,16 +35,24 @@ web
 
 ## Evidence on Hand
 
-项目代码位于 `frontend/` 与 `backend/`。真实数据结构见 `backend/models/schemas.py` 和 `frontend/src/types/index.ts`。当前没有经过确认的品牌资产、用户研究或商业数据，不为界面编造。
+项目代码位于 `frontend/`、`backend/` 与 `mobile/`。真实数据结构见 `backend/models/schemas.py` 和 `frontend/src/types/index.ts`。App 侧类型见 `mobile/src/api.ts`，与后端字段一一对应（`SectorBoard.turnover` 是成交额、`IdxQuote.changePercent` 来自腾讯源为驼峰）。
+当前没有经过确认的品牌资产、用户研究或商业数据，不为界面编造。
+
+App 端明确不具备、且界面上写明「未接入」的能力：Level-2 十档与逐笔明细、券商交易通道（交易页是本地模拟撮合，不联网、不报单）、基金与保险代销、社区 UGC 与视频直播、研报原文、个股新闻归因、融资融券余额、盘后固定价格交易。五档盘口与分时/五日/日周月 K 自 1.3.0 起已接入（`mobile/src/quotes.ts` 直连新浪与腾讯免费接口，非后端路由），因此不再列为缺口。
 
 ## Product Principles
 
 1. 先给判断，再给证据，再给原文。
 2. 时间、来源和失败状态必须可见。
 3. 信息密度服务于盘前扫描，不用装饰性卡片制造层级。
-4. AI 只能归纳已有信息，不能替用户做无依据的预测。
-5. 外部服务慢或失败时，原始新闻与其他模块仍可独立使用。
+4. **一端一套版式，一套色板**：网站与 App 共用 `ths` 色值（`#f12f37` 品牌红、`#ff2536` 涨、`#009900` 跌、`#efefef` 卡边），但版式各按自己的场景来（宽屏读研判 / 手机扫行情）。改色值时两处必须同步：`frontend/src/app/globals.css` 的 `[data-theme="ths"]` 与 `mobile/src/theme.ts` 的 `T`。
+5. AI 只能归纳已有信息，不能替用户做无依据的预测。
+6. 外部服务慢或失败时，原始新闻与其他模块仍可独立使用。
+7. **降级必须写在脸上**：AI 模型不可用（欠费/超时/未配置）时降级为本地规则选股，`provider` 字段如实写 `local-rule`，界面标「模型未生效」并展示原始错误——不把降级结果当模型输出。
+8. **对外只有一个名字**：覃花顺（英文 `THS Terminal`）。「盘前」只作为功能名保留（盘前快报 / 盘前简报 / 盘前要闻），凡含「作战台 / 工作台」的品牌短语不存在于代码里。
 
 ## Accessibility & Inclusion
 
 [inferred] 采用键盘可操作控件、清晰焦点态、足够对比度和不依赖颜色的涨跌语义；移动端保持核心摘要和操作可读。
+
+App 侧：触控热区 ≥44dp（底部页签、金刚区、列表行均为整行可点），涨跌除颜色外必须同时给出 `+/-` 号，数字列用 `tabular-nums` 等宽对齐，`Text` 一律 `includeFontPadding: false` 保证中英混排行高一致。
